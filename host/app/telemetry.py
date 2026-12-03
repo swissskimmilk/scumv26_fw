@@ -149,11 +149,13 @@ class TelemetryTab(QWidget):
 
     def _redraw(self):
         which = 2 if self.quantity.currentIndex() == 0 else 1
+        # Plotted in base units: pyqtgraph adds its own SI prefix, so "mA" became "mmA".
         self.plot.setLabel("left", "current" if which == 2 else "bus voltage",
-                           "mA" if which == 2 else "V")
+                           "A" if which == 2 else "V")
+        scale = 1e-3 if which == 2 else 1.0
         for rail, curve in self.curves.items():
             h = self.hist[rail]
-            curve.setData(list(h[0]), list(h[which]))
+            curve.setData(list(h[0]), [x * scale for x in h[which]])
 
     def clear_history(self):
         for h in self.hist.values():

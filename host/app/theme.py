@@ -82,14 +82,14 @@ def apply(app):
 
 def style_plot(plot):
     """Grid, axis and legend colours for a pg.PlotWidget, matching the theme."""
-    plot.showGrid(x=True, y=True, alpha=0.15)
+    plot.showGrid(x=True, y=True, alpha=0.25)
     for side in ("left", "bottom"):
         ax = plot.getAxis(side)
-        ax.setPen(pg.mkPen(BORDER))
-        ax.setTextPen(pg.mkPen(MUTED))
-    plot.getPlotItem().titleLabel.setAttr("color", MUTED)
+        ax.setPen(pg.mkPen(MUTED))
+        ax.setTextPen(pg.mkPen(TEXT))
+    plot.getPlotItem().titleLabel.setAttr("color", TEXT)
     legend = plot.getPlotItem().legend
     if legend is not None:
-        legend.setBrush(pg.mkBrush(WINDOW + "e0"))
-        legend.setPen(pg.mkPen(BORDER))
-        legend.setLabelTextColor(TEXT)
+        legend.setBrush(pg.mkBrush(WINDOW + "f0"))
+        legend.setPen(pg.mkPen(MUTED))
+        legend.setLabelTextColor("#f4f5f7")
