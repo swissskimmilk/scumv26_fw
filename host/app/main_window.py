@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QMainW
 from scum import FEATURE_BLOCK, list_devices
 
 from .capture import CaptureTab
+from .chip_regs import ChipRegsTab
 from .control import ClockPanel, PowerPanel, StatusPanel
 from .dut_io import DutIoTab
 from .link import SIM, Link
@@ -91,11 +92,13 @@ class MainWindow(QMainWindow):
         self.tele = TelemetryTab(self.link)
         self.capture = CaptureTab(self.link)
         self.dut = DutIoTab(self.link)
+        self.chip = ChipRegsTab(self.link)
         self.uart = UartTab(self.link)
         self.console = ConsoleTab(self.link)
         self.tabs = QTabWidget()
         for w, name in ((self.tele, "Telemetry"), (self.capture, "ADC capture"),
-                        (self.dut, "DUT I/O"), (self.uart, "DUT UART"), (self.console, "Console")):
+                        (self.dut, "DUT I/O"), (self.chip, "Chip registers"), (self.uart, "DUT UART"),
+                        (self.console, "Console")):
             self.tabs.addTab(w, name)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -111,6 +114,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.body = (scroll, self.tabs)
         self.console.ran.connect(self.refresh_settings)
+        self.console.ran.connect(lambda: self.chip.check_link() if self.chip.isVisible() else None)
         self.share = Share(self.link)  # scum.py's commands run through this window's link
         self.share.ran.connect(self.refresh_settings)
 
@@ -122,7 +126,7 @@ class MainWindow(QMainWindow):
 
         # Tabs and controls that need an optional gateware block (FEATURES register).
         self.needs = {"I2C": [self.tele, self.power.vbat_row], "ADC": [self.capture], "UART": [self.uart],
-                      "TL": [self.dut.tl_box]}
+                      "TL": [self.dut.tl_box, self.chip]}
 
         # ---- link signals
         self.link.connected.connect(self.on_connected)
@@ -189,7 +193,7 @@ class MainWindow(QMainWindow):
         self.connect_btn.setEnabled(True)
         self.port.setEnabled(True)
         self.set_enabled(False)
-        for box in (self.clock.live, self.capture.repeat, self.uart.poll, self.dut.auto):
+        for box in (self.clock.live, self.capture.repeat, self.uart.poll, self.dut.auto, self.chip.auto):
             box.setChecked(False)
         self.console.log("err" if reason else "info", "disconnected" + (": " + reason if reason else ""))
 

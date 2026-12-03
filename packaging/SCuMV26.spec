@@ -11,7 +11,8 @@ VERSION = os.environ.get("APP_VERSION", "0.0.0")
 a = Analysis(
     [os.path.join(ROOT, "host", "scum_app.py")],
     pathex=[os.path.join(ROOT, "host"), os.path.join(ROOT, "fpga")],
-    hiddenimports=["sim", "regmap", "ftd2xx"],
+    hiddenimports=["sim", "regmap", "ftd2xx", "chipregs"],
+    datas=[(os.path.join(ROOT, "chip", "scumv26_regs.json"), "chip")],
     excludes=["tkinter", "PyQt5", "PyQt6", "PySide2", "matplotlib", "pytest"],
 )
 pyz = PYZ(a.pure)

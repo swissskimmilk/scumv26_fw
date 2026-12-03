@@ -1,0 +1,55 @@
+{
+  "peripheral" : {
+    "displayName" : "scumvtuning.At0xa000",
+    "baseAddress" : "0xa000",
+    "regfields" : [ {
+      "unnamedRegField0_0" : {
+        "byteOffset" : "0x0",
+        "bitOffset" : 0,
+        "bitWidth" : 7
+      }
+    }, {
+      "unnamedRegField1_0" : {
+        "byteOffset" : "0x1",
+        "bitOffset" : 0,
+        "bitWidth" : 8
+      }
+    }, {
+      "unnamedRegField2_0" : {
+        "byteOffset" : "0x2",
+        "bitOffset" : 0,
+        "bitWidth" : 7
+      }
+    }, {
+      "unnamedRegField3_0" : {
+        "byteOffset" : "0x3",
+        "bitOffset" : 0,
+        "bitWidth" : 2
+      }
+    }, {
+      "unnamedRegField4_0" : {
+        "byteOffset" : "0x4",
+        "bitOffset" : 0,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField5_0" : {
+        "byteOffset" : "0x5",
+        "bitOffset" : 0,
+        "bitWidth" : 5
+      }
+    }, {
+      "unnamedRegField6_0" : {
+        "byteOffset" : "0x6",
+        "bitOffset" : 0,
+        "bitWidth" : 5
+      }
+    }, {
+      "unnamedRegField7_0" : {
+        "byteOffset" : "0x7",
+        "bitOffset" : 0,
+        "bitWidth" : 1
+      }
+    } ]
+  }
+}

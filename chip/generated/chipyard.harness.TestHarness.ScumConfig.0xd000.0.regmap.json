@@ -1,0 +1,37 @@
+{
+  "peripheral" : {
+    "displayName" : "nfc_modem.At0xd000",
+    "baseAddress" : "0xd000",
+    "regfields" : [ {
+      "unnamedRegField0_0" : {
+        "byteOffset" : "0x0",
+        "bitOffset" : 0,
+        "bitWidth" : 4
+      }
+    }, {
+      "unnamedRegField1_0" : {
+        "byteOffset" : "0x1",
+        "bitOffset" : 0,
+        "bitWidth" : 7
+      }
+    }, {
+      "unnamedRegField2_0" : {
+        "byteOffset" : "0x2",
+        "bitOffset" : 0,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField3_0" : {
+        "byteOffset" : "0x3",
+        "bitOffset" : 0,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField4_0" : {
+        "byteOffset" : "0x4",
+        "bitOffset" : 0,
+        "bitWidth" : 1
+      }
+    } ]
+  }
+}

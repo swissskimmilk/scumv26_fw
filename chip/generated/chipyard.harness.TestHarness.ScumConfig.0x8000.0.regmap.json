@@ -1,0 +1,403 @@
+{
+  "peripheral" : {
+    "displayName" : "baseband.At0x8000",
+    "baseAddress" : "0x8000",
+    "regfields" : [ {
+      "unnamedRegField0_0" : {
+        "byteOffset" : "0x0",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField4_0" : {
+        "byteOffset" : "0x4",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField8_0" : {
+        "byteOffset" : "0x8",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegFieldc_0" : {
+        "byteOffset" : "0xc",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField10_0" : {
+        "byteOffset" : "0x10",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField14_0" : {
+        "byteOffset" : "0x14",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField20_0" : {
+        "byteOffset" : "0x20",
+        "bitOffset" : 0,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField20_1" : {
+        "byteOffset" : "0x20",
+        "bitOffset" : 1,
+        "bitWidth" : 12
+      }
+    }, {
+      "unnamedRegField20_13" : {
+        "byteOffset" : "0x20",
+        "bitOffset" : 13,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField20_14" : {
+        "byteOffset" : "0x20",
+        "bitOffset" : 14,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField20_15" : {
+        "byteOffset" : "0x20",
+        "bitOffset" : 15,
+        "bitWidth" : 10
+      }
+    }, {
+      "unnamedRegField24_0" : {
+        "byteOffset" : "0x24",
+        "bitOffset" : 0,
+        "bitWidth" : 10
+      }
+    }, {
+      "unnamedRegField24_10" : {
+        "byteOffset" : "0x24",
+        "bitOffset" : 10,
+        "bitWidth" : 10
+      }
+    }, {
+      "unnamedRegField24_20" : {
+        "byteOffset" : "0x24",
+        "bitOffset" : 20,
+        "bitWidth" : 8
+      }
+    }, {
+      "unnamedRegField28_0" : {
+        "byteOffset" : "0x28",
+        "bitOffset" : 0,
+        "bitWidth" : 8
+      }
+    }, {
+      "unnamedRegField28_8" : {
+        "byteOffset" : "0x28",
+        "bitOffset" : 8,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField28_9" : {
+        "byteOffset" : "0x28",
+        "bitOffset" : 9,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField28_10" : {
+        "byteOffset" : "0x28",
+        "bitOffset" : 10,
+        "bitWidth" : 8
+      }
+    }, {
+      "unnamedRegField28_18" : {
+        "byteOffset" : "0x28",
+        "bitOffset" : 18,
+        "bitWidth" : 6
+      }
+    }, {
+      "unnamedRegField2c_0" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 0,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_1" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 1,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_2" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 2,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_3" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 3,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_4" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 4,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_5" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 5,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_6" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 6,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_7" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 7,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_8" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 8,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_9" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 9,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_10" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 10,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField2c_11" : {
+        "byteOffset" : "0x2c",
+        "bitOffset" : 11,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField30_0" : {
+        "byteOffset" : "0x30",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField34_0" : {
+        "byteOffset" : "0x34",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField38_0" : {
+        "byteOffset" : "0x38",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField3c_0" : {
+        "byteOffset" : "0x3c",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField40_0" : {
+        "byteOffset" : "0x40",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField44_0" : {
+        "byteOffset" : "0x44",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField48_0" : {
+        "byteOffset" : "0x48",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField4c_0" : {
+        "byteOffset" : "0x4c",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField50_0" : {
+        "byteOffset" : "0x50",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField54_0" : {
+        "byteOffset" : "0x54",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField58_0" : {
+        "byteOffset" : "0x58",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegField5c_0" : {
+        "byteOffset" : "0x5c",
+        "bitOffset" : 0,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField5c_1" : {
+        "byteOffset" : "0x5c",
+        "bitOffset" : 1,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField5c_2" : {
+        "byteOffset" : "0x5c",
+        "bitOffset" : 2,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField5c_3" : {
+        "byteOffset" : "0x5c",
+        "bitOffset" : 3,
+        "bitWidth" : 8
+      }
+    }, {
+      "unnamedRegField94_0" : {
+        "byteOffset" : "0x94",
+        "bitOffset" : 0,
+        "bitWidth" : 10
+      }
+    }, {
+      "unnamedRegField94_10" : {
+        "byteOffset" : "0x94",
+        "bitOffset" : 10,
+        "bitWidth" : 2
+      }
+    }, {
+      "unnamedRegField94_12" : {
+        "byteOffset" : "0x94",
+        "bitOffset" : 12,
+        "bitWidth" : 3
+      }
+    }, {
+      "unnamedRegField94_15" : {
+        "byteOffset" : "0x94",
+        "bitOffset" : 15,
+        "bitWidth" : 3
+      }
+    }, {
+      "unnamedRegField94_18" : {
+        "byteOffset" : "0x94",
+        "bitOffset" : 18,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField94_19" : {
+        "byteOffset" : "0x94",
+        "bitOffset" : 19,
+        "bitWidth" : 2
+      }
+    }, {
+      "unnamedRegField94_21" : {
+        "byteOffset" : "0x94",
+        "bitOffset" : 21,
+        "bitWidth" : 3
+      }
+    }, {
+      "unnamedRegField98_0" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 0,
+        "bitWidth" : 3
+      }
+    }, {
+      "unnamedRegField98_3" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 3,
+        "bitWidth" : 3
+      }
+    }, {
+      "unnamedRegField98_6" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 6,
+        "bitWidth" : 2
+      }
+    }, {
+      "unnamedRegField98_8" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 8,
+        "bitWidth" : 3
+      }
+    }, {
+      "unnamedRegField98_11" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 11,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField98_12" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 12,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField98_13" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 13,
+        "bitWidth" : 4
+      }
+    }, {
+      "unnamedRegField98_17" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 17,
+        "bitWidth" : 4
+      }
+    }, {
+      "unnamedRegField98_21" : {
+        "byteOffset" : "0x98",
+        "bitOffset" : 21,
+        "bitWidth" : 1
+      }
+    }, {
+      "unnamedRegField9c_0" : {
+        "byteOffset" : "0x9c",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegFielda0_0" : {
+        "byteOffset" : "0xa0",
+        "bitOffset" : 0,
+        "bitWidth" : 32
+      }
+    }, {
+      "unnamedRegFieldb0_0" : {
+        "byteOffset" : "0xb0",
+        "bitOffset" : 0,
+        "bitWidth" : 64
+      }
+    }, {
+      "unnamedRegFieldc0_0" : {
+        "byteOffset" : "0xc0",
+        "bitOffset" : 0,
+        "bitWidth" : 64
+      }
+    } ]
+  }
+}

@@ -29,7 +29,7 @@ is the JTAG cable that Vivado programs the FPGA through.
 | DUT I/O | `dut_io.sv` | every DUT control pin: direction, drive, read, timed pulses, reset button |
 | Header GPIO | `gpio.sv` | FPGA_GPIO0-5 on J16: direction, drive, read (released at reset, pulled down) |
 | ADC3910 | `adc.sv` | its SPI and reset pin, a DCLK monitor, and captures of both channels (IDDR on DCLK) into a 64K-pair buffer read back through a data port |
-| Serial TileLink | `tl_serial.sv`, `async_fifo.sv` | the DUT's 1-bit TileLink port on its own TL_CLK: frames of TL_FRAME bits each way, through two-clock FIFOs the host fills and drains |
+| Serial TileLink | `tl_host.sv`, `serialtl/`, `async_fifo.sv` | the DUT's 1-bit TileLink port on its own TL_CLK: testchipip's SerialRAM, generated with SCuM-V26, driven with TSI words through two-clock FIFOs the host fills and drains |
 | DUT UART | `uart.sv` | 8N1 on FPGA_UART_TX/RX at a set divider, a FIFO each way, framing and overrun flags |
 | Telemetry I2C | `i2c_master.sv` | one transaction per command on TELEM_SCL/SDA: write up to 4 bytes, read up to 4; probe, clock stretching, stuck-bus recovery |
 
@@ -56,12 +56,14 @@ How the parts that matter work:
   lane, clocked by DCLK itself through a BUFG, hands each A/B pair over on one edge, and the pair
   goes into a two-clock block RAM written on DCLK. The host reads it with a burst of CAP_DATA.
   The data pins have centre-aligned DDR input delays in the constraints, so they are timed.
-- **The TileLink engine shifts frames, not messages.** The host packs each TileLink message into
-  TL_TX words and unpacks the answers from TL_RX (`scum.py`, `TL_FIELDS`), so a chip whose frame
-  layout differs needs only TL_FRAME and that table. The DUT drives TL_CLK (on an MRCC pin,
-  through a BUFG). The engine runs on its falling edges: it samples the DUT's valid, ready and
-  data mid-bit and changes its own half a period before the DUT samples them, leaving half a
-  period either way for the BUFG delay and the pads. While TL_CTRL.EN is set the engine owns the
+- **The serial TileLink host is the chip's own.** `serialtl/` is testchipip's SerialRAM, the host
+  model SCuM-V26's RTL simulation talks to, generated in the same elaboration as the chip and
+  unedited, so the wire format matches by construction. The PC drives its TSI port (cmd,
+  address, count, data: `scum.py`'s `tl_read` / `tl_write`). The DUT drives TL_CLK (on an MRCC
+  pin, through a BUFG) and SerialRAM runs on its rising edges, as in the chip's harness; the
+  DUT's three outputs are sampled on the falling edge before, mid-bit, so the late BUFG clock
+  cannot catch the next bit. `sim/run.ps1 -Chip` simulates the gateware against the chip's
+  whole ChipTop RTL (`sim/scumv26/`). While TL_CTRL.EN is set the host owns the
   seven TileLink pads, still released until VIO is good.
 - **The DUT UART** is 8N1 at SYS_HZ / UART_DIV, with a 512-byte transmit FIFO and a 2048-byte
   receive FIFO. TX is released, and RX ignored, until VIO is good.

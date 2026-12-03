@@ -200,22 +200,27 @@ Vivado does not fit on a hosted runner, so the bitstream is built locally. Attac
 
 ## Status and open items
 
-- **Nothing has run on hardware yet.** The gateware passes its testbench (125 checks) and meets
-  timing; the host passes its tests against the simulator.
-- **Gateware still to build: the scan-chain engine.** Its pins are plain DUT GPIO for now. It
-  waits on the SCuM-V26 scan-chain spec: SCuM-V24B's chain had no SCAN_OUT or SCAN_SEL.
-- **Serial TileLink follows SCuM-V24B's frame,** from the public bring-up repo
-  (ucb-ee290c/scum-v-bringup, `GenericSerializer.sv`): 164 bits, LSB first,
-  {chanId, opcode, param, size, source, address[64], data[64], corrupt, union[9], last}. To
-  confirm on V26:
-  - the field layout (`TL_FIELDS` in `scum.py`; the FPGA only needs TL_FRAME);
-  - the byte lanes: data and mask follow `address % 8` (`TL_BEAT`), where V24B's own host sent
-    mask 0xFF with the data unshifted;
-  - how many requests may be in flight (`TL_WINDOW`, 1 for now: one round trip per word).
-- **TL_CLK comes from the DUT.** The FPGA no longer drives it at reset. The engine samples and
-  drives on TL_CLK's falling edges, half a period from the DUT's rising edges.
-- **CORE_RST polarity is unconfirmed.** The pin idles high, matching the fitted pull-up, and
-  pulses invert whatever level it is at.
+- **Two boards are brought up** without a DUT: programming, link, supplies, telemetry, trip and
+  the DUT-side I/O (`BRINGUP.md`). The ADC and the DigiKey parts are not fitted yet.
+- **Gateware still to build: the scan-chain engine.** Its pins are plain DUT GPIO for now. On V26
+  the scan chain is not in the digital ChipTop; its bit map is still to be found.
+- **Serial TileLink is the chip's own host.** The gateware runs testchipip's SerialRAM, generated
+  with SCuM-V26 (`fpga/rtl/serialtl/`), and the PC drives it with TSI (`tl_read` / `tl_write`,
+  whole 32-bit words). `fpga/sim/run.ps1 -Chip` checks it against the chip's whole ChipTop RTL:
+  registers, boot ROM, scratchpad, the chip's GPIO and UART seen from the FPGA's pins, the RTC.
+  The register map is in `chip/` and the app's Chip registers tab.
+- **TL_CLK comes from the DUT.** SerialRAM runs on its rising edges; the DUT's outputs are
+  sampled on the falling edge before, mid-bit.
+- **CORE_RST is active high in the chip's RTL** (`reset_io`). The V26 I/O sheet names the bump
+  CORE__CPU_RESET where V25's was CPU_RESET_B, "active low", so the pad very likely passes it
+  straight through; the pad ring would confirm it. The chip runs while the pin is low. The
+  gateware still idles it high, which holds the chip in reset until the host drives it low, and a
+  pulse inverts the level.
+- **Chip issues found in simulation** (`fpga/sim/run.ps1 -Chip`, reported, not worked around in
+  the chip files): the RTC's counter block is never reset (its reset synchroniser is reset by the
+  signal it synchronises), so COUNTER and its divider power up random: write TASKS_CLEAR 1 then 0
+  before use. Its TASKS_* are levels and land ~32 RTC clocks (~32 us at its ~1 MHz on-chip clock)
+  after the write. Details in `chip/REGISTERS_V26.md`.
 - **The over-current trip** acts on the INA237s' shared ALERT line. It is off at start-up: set
   the limits (`ilim`, or the Telemetry tab), then turn it on with `trip on` or the *Rails off on
   TELEM_ALERT* box. The INA237s latch their alerts, so a trip names the rail that caused it.

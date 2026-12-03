@@ -22,8 +22,7 @@ I2C_DIV_100K = SYS_HZ // 400_000  # SCL quarter period for 100 kHz
 I2C_TIMEOUT = SYS_HZ // 100       # 10 ms of SCL held low ends a transaction
 ADC_SPI_HALF = 10                 # ADC SCLK half period in system clocks: 5 MHz (20 MHz max)
 CAP_DEPTH = 65536                 # capture buffer, sample pairs (2 ms at 32 MS/s)
-TL_FRAME_BITS = 164               # serial TileLink frame (SCuM-V24B's; TL_FRAME sets it per chip)
-TL_FIFO = 512                     # serial TileLink FIFOs, 32-bit words each way
+TL_FIFO = 512                     # TSI FIFOs to and from the serial TileLink host, 32-bit words each way
 UART_DIV_115200 = round(SYS_HZ / 115_200)
 UART_RX_FIFO = 2048               # DUT UART bytes
 UART_TX_FIFO = 512
@@ -184,22 +183,21 @@ REGS = [
         "A": (0, 10, "channel A, two's complement (DCLK rising edge)"),
         "B": (16, 10, "channel B, two's complement (DCLK falling edge)"),
     }),
-    # ---- serial TileLink ----
-    ("TL_CTRL", 0x0700, "rw", 0, "serial TileLink engine", {
-        "EN": (0, 1, "the engine owns the TileLink pads (TL_VAL_IN, TL_DAT_IN, RDY_OUT driven; "
+    # ---- serial TileLink: testchipip's SerialRAM host (generated with the chip), driven by TSI ----
+    ("TL_CTRL", 0x0700, "rw", 0, "serial TileLink host", {
+        "EN": (0, 1, "the host owns the TileLink pads (TL_VAL_IN, TL_DAT_IN, RDY_OUT driven; "
                      "TL_CLK, TL_VAL_OUT, TL_DAT_OUT, RDY_IN read) whatever DUT_OE says; 0 = "
-                     "engine and both FIFOs held empty"),
+                     "SerialRAM held in reset and both FIFOs held empty"),
     }),
-    ("TL_FRAME", 0x0704, "rw", TL_FRAME_BITS, "frame length in bits, 1-256, both ways; change it only "
-     "while TL_CTRL.EN is off", {}),
-    ("TL_TX", 0x0708, "wo", 0, "queue one 32-bit word of an outgoing frame (word 0 first; each word "
-     "LSB first; the bits past the frame length in its last word are dropped). Dropped when full", {}),
-    ("TL_RX", 0x070C, "ro", 0, "the next word of the incoming frames, packed the same way (0 when "
-     "empty; read TL_STATUS.RX_WORDS of them with a burst)", {}),
+    ("TL_TX", 0x0708, "wo", 0, "queue one 32-bit TSI word for the chip: cmd (0 read, 1 write), "
+     "address low, high, word count - 1 low, high, then for a write the data words. Dropped when "
+     "full", {}),
+    ("TL_RX", 0x070C, "ro", 0, "the next TSI word back (a read's data words; 0 when empty; read "
+     "TL_STATUS.RX_WORDS of them with a burst)", {}),
     ("TL_STATUS", 0x0710, "ro", 0, "FIFO state", {
-        "RX_WORDS": (0, 12, "received words waiting in TL_RX"),
+        "RX_WORDS": (0, 12, "TSI words waiting in TL_RX"),
         "TX_FREE": (16, 12, "free words in the TL_TX FIFO"),
-        "TX_BUSY": (31, 1, "words still queued, or a frame part sent"),
+        "TX_BUSY": (31, 1, "TSI words still queued for the host"),
     }),
     ("TL_CLK_KHZ", 0x0714, "ro", 0, "TL_CLK cycles in the last millisecond (0 = the DUT is not "
      "clocking the link)", {}),

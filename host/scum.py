@@ -70,18 +70,12 @@ ADC_TEST_PAT_EN = {"A": 1 << 4, "B": 1 << 5}
 ADC_CAL_S = 200_000 / ADC_FS  # power-up calibration after a reset, ~6.3 ms
 CAP_BURST = 8192    # words per burst read: 32 KB, well inside the D2XX read timeout
 
-# Serial TileLink frames, MSB first: SCuM-V24B's generated serdes (scum-v-bringup,
-# GenericSerializer.sv). TL_FRAME in the FPGA is their total width. A chip with another layout
-# needs only this table changed.
-TL_FIELDS = (("chan", 3), ("opcode", 3), ("param", 3), ("size", 8), ("source", 8),
-             ("address", 64), ("data", 64), ("corrupt", 1), ("union", 9), ("last", 1))
-TL_BITS = sum(w for _, w in TL_FIELDS)
-TL_WORDS = (TL_BITS + 31) // 32
-TL_A, TL_D = 0, 3                          # channels
-TL_PUT_FULL, TL_PUT_PARTIAL, TL_GET = 0, 1, 4  # A opcodes
-TL_ACK, TL_ACK_DATA = 0, 1                 # D opcodes
-TL_BEAT = 8         # data field bytes: byte lanes and masks follow address % 8 (unconfirmed on V26)
-TL_WINDOW = 1       # requests in flight, each with its own source id; raise once V26 is known
+# Serial TileLink: the FPGA runs testchipip's SerialRAM, generated with SCuM-V26 (ScumConfig), so
+# the wire format is the chip's by construction. The PC drives it with TSI, testchipip's
+# TSIToTileLink protocol: 32-bit words cmd, address low, high, word count - 1 low, high, then a
+# write's data; a read answers with its data words. Access is in whole aligned 32-bit words.
+TSI_READ, TSI_WRITE = 0, 1
+TSI_CHUNK = 256     # words per TSI command: well inside the 512-word FIFOs both ways
 TL_TIMEOUT_S = 0.5
 UART_BAUD_TOL = 0.02
 
@@ -241,14 +235,20 @@ adc pat <a> <b> | pat off            constant test codes on channels A and B (10
 cap [pairs]                          capture both channels (default 4096 pairs, at most 65536)
                                      and print per-channel statistics
 tl                                   serial TileLink: TL_CLK rate, engine state, FIFOs
-tl on | off                          the engine takes over / releases the TileLink pins
+tl on | off                          the SerialRAM host takes over / releases the TileLink pins
 tl rd <addr> [n]                     n 32-bit words from the DUT's address space (hex)
-tl wr <addr> <word> [word ..]        write 32-bit words (hex), each a PutFullData
+tl wr <addr> <word> [word ..]        write 32-bit words (hex) in one TSI write
 tl load <file> <addr>                write a binary file into the DUT's memory, then verify it
 uart                                 DUT UART: baud, bytes waiting, errors
 uart baud <n>                        8N1 at n baud (default 115200)
 uart tx <text>                       send text and CR LF
-uart rx                              what the DUT has sent since the last read"""
+uart rx                              what the DUT has sent since the last read
+chip ls [block]                      SCuM-V26's register blocks, or one block's registers
+chip rd <reg|addr> [force]           read a register's fields by name (tl on first); force also
+                                     reads words whose read changes the chip (UART rx, PLIC claim)
+chip set <reg>.<field> <value>       write one field (value hex with 0x, else decimal); the
+                                     other fields of its word are kept
+chip fire <reg>.<field> <value>      the same for an action field (RTC TASKS_*, baseband inst)"""
 
 
 class Board:
@@ -516,8 +516,8 @@ class Board:
         if not a:
             s = self.tl_status()
             return ["TL_CLK %d kHz%s" % (s["clk_khz"], "" if s["clk_khz"] else " (the DUT is not clocking the link)"),
-                    "engine %s, frame %d bits, rx %d words, tx free %d%s" % (
-                        "on" if s["on"] else "off", s["frame"], s["rx_words"], s["tx_free"],
+                    "host %s, rx %d words, tx free %d%s" % (
+                        "on" if s["on"] else "off", s["rx_words"], s["tx_free"],
                         ", busy" if s["busy"] else "")]
         if a[0] in ("on", "off"):
             self.tl_enable(a[0] == "on")
@@ -533,6 +533,50 @@ class Board:
             n, secs = self.tl_load(a[1], int(a[2], 16))
             return ["loaded and verified %d bytes at 0x%08X in %.1f s" % (n, int(a[2], 16), secs)]
         raise BoardError("tl: on, off, rd, wr or load")
+
+    @property
+    def chip(self):
+        """SCuM-V26's registers by name (chipregs.ChipRegs over tl_read / tl_write)."""
+        if getattr(self, "_chip", None) is None:
+            from chipregs import ChipRegs
+
+            self._chip = ChipRegs(self)
+        return self._chip
+
+    def _cmd_chip(self, a):
+        from chipregs import ChipError, Field, Register
+
+        try:
+            if not a or a[0] == "ls":
+                if len(a) < 2:
+                    return ["%-10s 0x%08X  %3d registers  %s" % (b.key, b.base, len(b.registers), b.title)
+                            for b in self.chip.blocks]
+                b = self.chip.block(a[1])
+                return ["0x%08X  %-24s %s" % (r.address, r.name, ", ".join(
+                    "%s[%s]%s" % (f.name, f.bits, "" if f.access == "RW" else " " + f.access)
+                    for f in r.fields)) for r in b.registers]
+            if a[0] == "rd":
+                x = self.chip.find(a[1])
+                vals = self.chip.read(x, force=len(a) > 2 and a[2] == "force")
+                fields = [x] if isinstance(x, Field) else x.fields
+                out = []
+                for f in fields:
+                    v, how = vals[f.key]
+                    shown = "?" if v is None else "0x%X" % v
+                    note = {"read": "", "shadow": "  (write-only: last written / reset)",
+                            "skipped": "  (not read: reading it changes the chip; add force)"}[how]
+                    out.append("%-40s %s%s" % (f.key, shown, note))
+                return out
+            if a[0] in ("set", "fire"):
+                x = self.chip.find(a[1])
+                value = int(a[2], 0)
+                if isinstance(x, Register) and len(x.fields) == 1:
+                    x = x.fields[0]
+                self.chip.set(x, value, action=a[0] == "fire")
+                return []
+        except ChipError as e:
+            raise BoardError("chip: %s" % e) from None
+        raise BoardError("chip: ls, rd, set or fire")
 
     def _cmd_uart(self, a):
         if not a:
@@ -1010,86 +1054,63 @@ class Board:
     # serial TileLink
 
     def tl_enable(self, on=True):
-        """Hand the TileLink pins to the engine (frames of TL_BITS), or back to DUT_* GPIO."""
+        """Hand the TileLink pins to the SerialRAM host, or back to DUT_* GPIO (host in reset)."""
         self._need("TL")
-        self.w("TL_CTRL", 0)
-        if on:
-            self.w("TL_FRAME", TL_BITS)
-            self.w("TL_CTRL", bit("TL_CTRL", "EN"))
+        self.w("TL_CTRL", bit("TL_CTRL", "EN") if on else 0)
 
     def tl_status(self):
         self._need("TL")
         s = self.r("TL_STATUS")
         return {"clk_khz": self.r("TL_CLK_KHZ"), "on": bool(self.r("TL_CTRL") & bit("TL_CTRL", "EN")),
-                "frame": self.r("TL_FRAME"), "rx_words": s & 0xFFF,
-                "tx_free": s >> FIELDS["TL_STATUS"]["TX_FREE"][0] & 0xFFF,
+                "rx_words": s & 0xFFF, "tx_free": s >> FIELDS["TL_STATUS"]["TX_FREE"][0] & 0xFFF,
                 "busy": bool(s & bit("TL_STATUS", "TX_BUSY"))}
 
-    def tl_xfer(self, requests):
-        """Send A-channel messages (dicts of TL_FIELDS; missing fields 0, last 1) and return
-        the D-channel answers in the same order, at most TL_WINDOW in flight at a time."""
+    def _tsi_ready(self):
         self._need("TL")
         if not self.r("TL_CTRL") & bit("TL_CTRL", "EN"):
-            raise BoardError("tl: the engine is off (tl on)")
+            raise BoardError("tl: the host is off (tl on)")
+        if not self.r("TL_CLK_KHZ"):  # TSI acknowledges no write, so check the link runs first
+            raise BoardError("tl: no TL_CLK: is the DUT powered and running?")
+
+    def _tsi_head(self, cmd, addr, n):
+        if addr % 4:
+            raise BoardError("tl: 0x%X is not word aligned" % addr)
+        return [cmd, addr & 0xFFFFFFFF, addr >> 32, (n - 1) & 0xFFFFFFFF, (n - 1) >> 32]
+
+    def _tsi_wait(self, want):
+        t0 = time.monotonic()
+        while self.r("TL_STATUS") & 0xFFF < want:
+            if time.monotonic() - t0 > TL_TIMEOUT_S:
+                khz = self.r("TL_CLK_KHZ")
+                raise BoardError("tl: no answer from the DUT%s" % (
+                    " (no TL_CLK: is it powered and running?)" if not khz else
+                    " (TL_CLK %d kHz)" % khz))
+
+    def tl_read(self, addr, n=1):
+        """n 32-bit words from consecutive word addresses (TSI read: TileLink Get)."""
+        self._tsi_ready()
         out = []
-        for i in range(0, len(requests), TL_WINDOW):
-            batch = requests[i:i + TL_WINDOW]
-            writes = []
-            for src, req in enumerate(batch):
-                f = dict(req, source=src, last=1)
-                writes += [(REG["TL_TX"], w) for w in tl_words(tl_pack(**f))]
-            self.link.write_many(writes)
-            want = TL_WORDS * len(batch)
+        for i in range(0, n, TSI_CHUNK):
+            k = min(TSI_CHUNK, n - i)
+            self.link.write_many([(REG["TL_TX"], w) for w in self._tsi_head(TSI_READ, addr + 4 * i, k)])
+            self._tsi_wait(k)
+            out += self.link.burst(REG["TL_RX"], k)
+        return out
+
+    def tl_write(self, addr, values):
+        """Write 32-bit words to consecutive word addresses (TSI write: TileLink PutPartialData,
+        whole words). TSI acknowledges nothing, so a following read is what shows it landed."""
+        self._tsi_ready()
+        values = [v & 0xFFFFFFFF for v in values]
+        for i in range(0, len(values), TSI_CHUNK):
+            chunk = values[i:i + TSI_CHUNK]
+            words = self._tsi_head(TSI_WRITE, addr + 4 * i, len(chunk)) + chunk
             t0 = time.monotonic()
-            while self.r("TL_STATUS") & 0xFFF < want:
+            while self.r("TL_STATUS") >> FIELDS["TL_STATUS"]["TX_FREE"][0] & 0xFFF < len(words):
                 if time.monotonic() - t0 > TL_TIMEOUT_S:
-                    khz = self.r("TL_CLK_KHZ")
-                    raise BoardError("tl: no answer from the DUT%s" % (
-                        " (no TL_CLK: is it powered and running?)" if not khz else
-                        " (TL_CLK %d kHz)" % khz))
-            words = self.link.burst(REG["TL_RX"], want)
-            got = [tl_unpack(tl_join(words[j:j + TL_WORDS])) for j in range(0, want, TL_WORDS)]
-            got.sort(key=lambda d: d["source"])
-            out += got
-        return out
-
-    @staticmethod
-    def _lane(addr, size):
-        lane = addr % TL_BEAT
-        n = 1 << size
-        if lane % n:
-            raise BoardError("tl: 0x%X is not aligned to %d bytes" % (addr, n))
-        return lane, ((1 << n) - 1) << lane
-
-    def _check_d(self, d, opcode, addr):
-        if d["chan"] != TL_D or d["opcode"] != opcode or d["corrupt"]:
-            raise BoardError("tl: unexpected answer at 0x%X (chan %d, opcode %d, corrupt %d)"
-                             % (addr, d["chan"], d["opcode"], d["corrupt"]))
-
-    def tl_read(self, addr, n=1, size=2):
-        """n values of 2**size bytes from consecutive addresses (Get)."""
-        reqs, lanes = [], []
-        for i in range(n):
-            a = addr + (i << size)
-            lane, mask = self._lane(a, size)
-            reqs.append({"chan": TL_A, "opcode": TL_GET, "size": size, "address": a, "union": mask})
-            lanes.append(lane)
-        out = []
-        for i, (d, lane) in enumerate(zip(self.tl_xfer(reqs), lanes)):
-            self._check_d(d, TL_ACK_DATA, addr + (i << size))
-            out.append(d["data"] >> (8 * lane) & ((1 << (8 << size)) - 1))
-        return out
-
-    def tl_write(self, addr, values, size=2):
-        """Write values of 2**size bytes to consecutive addresses (PutFullData)."""
-        reqs = []
-        for i, v in enumerate(values):
-            a = addr + (i << size)
-            lane, mask = self._lane(a, size)
-            reqs.append({"chan": TL_A, "opcode": TL_PUT_FULL, "size": size, "address": a,
-                         "data": (v & ((1 << (8 << size)) - 1)) << (8 * lane), "union": mask})
-        for i, d in enumerate(self.tl_xfer(reqs)):
-            self._check_d(d, TL_ACK, addr + (i << size))
+                    raise BoardError("tl: the DUT is not taking writes (TL_CLK %d kHz)"
+                                     % self.r("TL_CLK_KHZ"))
+            self.link.write_many([(REG["TL_TX"], w) for w in words])
 
     def tl_load(self, path, addr, verify=True):
         """Write a binary file into the DUT's memory at addr (padded to whole words) and read
@@ -1188,31 +1209,6 @@ class Board:
             words += self.link.burst(REG["CAP_DATA"], min(CAP_BURST, pairs - i))
         self.last_capture_ms = (time.monotonic() - t0) * 1000
         return np.array(words, dtype=np.uint32)
-
-
-def tl_pack(**fields):
-    """One serial TileLink frame as an integer, bit 0 first on the wire."""
-    v = 0
-    for name, w in TL_FIELDS:
-        v = v << w | (fields.get(name, 0) & ((1 << w) - 1))
-    return v
-
-
-def tl_unpack(v):
-    out = {}
-    for name, w in reversed(TL_FIELDS):
-        out[name] = v & ((1 << w) - 1)
-        v >>= w
-    return out
-
-
-def tl_words(v):
-    """A frame as the TL_TX words that carry it."""
-    return [v >> (32 * i) & 0xFFFFFFFF for i in range(TL_WORDS)]
-
-
-def tl_join(words):
-    return sum(w << (32 * i) for i, w in enumerate(words)) & ((1 << TL_BITS) - 1)
 
 
 def unpack(raw):

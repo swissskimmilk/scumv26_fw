@@ -5,8 +5,8 @@
 // clk_counter. The host talks to the register bus through the FT2232H's channel B; channel A
 // stays the JTAG cable for Vivado.
 //
-// TL_CLK, from the DUT, clocks the serial TileLink engine through a BUFG. Not built yet: the
-// scan-chain engine (its pins are plain DUT_* GPIO for now).
+// TL_CLK, from the DUT, clocks the serial TileLink host (testchipip's SerialRAM, tl_host) through
+// a BUFG. Not built yet: the scan-chain engine (its pins are plain DUT_* GPIO for now).
 module scum_top
     import scum_regs_pkg::*;
 (
@@ -148,12 +148,12 @@ module scum_top
         .button_n(BTN_CHIP_RST), .button_evt
     );
 
-    // Serial TileLink. While TL_CTRL.EN is set the engine owns its seven pads, still released
+    // Serial TileLink. While TL_CTRL.EN is set the host owns its seven pads, still released
     // until VIO is good; otherwise they are DUT_* GPIO like the rest.
     wire tl_clk_bufg;
     BUFG u_tl_clk_bufg (.I(pad_in[PIN_TL_CLK]), .O(tl_clk_bufg));
     logic tl_en, tl_val, tl_dat, tl_rdy;
-    tl_serial u_tl (
+    tl_host u_tl (
         .clk, .rst, .bus_addr, .bus_wdata, .bus_wr, .bus_rd, .rdata(rd_tl), .tick_ms,
         .en(tl_en), .tclk(tl_clk_bufg),
         .val_to_dut(tl_val), .dat_to_dut(tl_dat), .rdy_dut(pad_in[PIN_RDY_IN]),

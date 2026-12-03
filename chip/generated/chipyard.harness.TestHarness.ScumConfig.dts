@@ -1,0 +1,164 @@
+/dts-v1/;
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	compatible = "ucb-bar,chipyard-dev";
+	model = "ucb-bar,chipyard";
+	L3: aliases {
+		serial0 = &L22;
+	};
+	L14: chosen {
+		stdout-path = &L22;
+	};
+	L2: cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		timebase-frequency = <350000>;
+		L11: cpu@0 {
+			clock-frequency = <0>;
+			compatible = "sifive,rocket0", "riscv";
+			d-cache-block-size = <64>;
+			d-cache-sets = <32>;
+			d-cache-size = <2048>;
+			device_type = "cpu";
+			hardware-exec-breakpoint-count = <1>;
+			i-cache-block-size = <64>;
+			i-cache-sets = <32>;
+			i-cache-size = <2048>;
+			next-level-cache = <&L20>;
+			reg = <0x0>;
+			riscv,isa = "rv64imaczicsr_zifencei_zihpm_xrocket";
+			status = "okay";
+			timebase-frequency = <350000>;
+			L9: interrupt-controller {
+				#interrupt-cells = <1>;
+				compatible = "riscv,cpu-intc";
+				interrupt-controller;
+			};
+		};
+	};
+	L30: htif {
+		compatible = "ucb,htif0";
+	};
+	L20: memory@80000000 {
+		device_type = "memory";
+		reg = <0x80000000 0x10000>;
+		status = "disabled";
+	};
+	L1: soc {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		compatible = "ucb-bar,chipyard-soc", "simple-bus";
+		ranges;
+		L26: baseband@8000 {
+			compatible = "ucbbar, riscv";
+			interrupt-parent = <&L13>;
+			interrupts = <3 4 5 6 7 8>;
+			reg = <0x8000 0x1000>;
+			reg-names = "control";
+		};
+		L21: boot-address-reg@1000 {
+			reg = <0x1000 0x1000>;
+			reg-names = "control";
+		};
+		L7: cbus_clock {
+			#clock-cells = <0>;
+			clock-frequency = <350000000>;
+			clock-output-names = "cbus_clock";
+			compatible = "fixed-clock";
+		};
+		L12: clint@2000000 {
+			compatible = "riscv,clint0";
+			interrupts-extended = <&L9 3 &L9 7>;
+			reg = <0x2000000 0x10000>;
+			reg-names = "control";
+		};
+		L24: clock-gater@100000 {
+			reg = <0x100000 0x1000>;
+			reg-names = "control";
+		};
+		L6: fbus_clock {
+			#clock-cells = <0>;
+			clock-frequency = <350000000>;
+			clock-output-names = "fbus_clock";
+			compatible = "fixed-clock";
+		};
+		L23: gpio@10010000 {
+			#gpio-cells = <2>;
+			#interrupt-cells = <2>;
+			clocks = <&L5>;
+			compatible = "sifive,gpio0", "sifive,gpio1";
+			gpio-controller;
+			interrupt-controller;
+			interrupt-parent = <&L13>;
+			interrupts = <2>;
+			reg = <0x10010000 0x1000>;
+			reg-names = "control";
+		};
+		L13: interrupt-controller@c000000 {
+			#interrupt-cells = <1>;
+			compatible = "riscv,plic0";
+			interrupt-controller;
+			interrupts-extended = <&L9 11>;
+			reg = <0xc000000 0x4000000>;
+			reg-names = "control";
+			riscv,max-priority = <7>;
+			riscv,ndev = <19>;
+		};
+		L8: mbus_clock {
+			#clock-cells = <0>;
+			clock-frequency = <350000000>;
+			clock-output-names = "mbus_clock";
+			compatible = "fixed-clock";
+		};
+		L29: nfc_modem@d000 {
+			compatible = "ucbbar, riscv";
+			reg = <0xd000 0x1000>;
+			reg-names = "control";
+		};
+		L5: pbus_clock {
+			#clock-cells = <0>;
+			clock-frequency = <350000000>;
+			clock-output-names = "pbus_clock";
+			compatible = "fixed-clock";
+		};
+		L19: rom@10000 {
+			compatible = "sifive,rom0";
+			reg = <0x10000 0x10000>;
+			reg-names = "mem";
+		};
+		L4: sbus_clock {
+			#clock-cells = <0>;
+			clock-frequency = <350000000>;
+			clock-output-names = "sbus_clock";
+			compatible = "fixed-clock";
+		};
+		L28: scumv-rtc-timer@5000 {
+			compatible = "ucbbar, riscv";
+			interrupt-parent = <&L13>;
+			interrupts = <14 15 16 17 18 19>;
+			reg = <0x5000 0x1000>;
+			reg-names = "control";
+		};
+		L27: scumvtuning@a000 {
+			compatible = "ucbbar, riscv";
+			interrupt-parent = <&L13>;
+			interrupts = <9 10 11 12 13>;
+			reg = <0xa000 0x1000>;
+			reg-names = "control";
+		};
+		L22: serial@10020000 {
+			clocks = <&L5>;
+			compatible = "sifive,uart0";
+			interrupt-parent = <&L13>;
+			interrupts = <1>;
+			reg = <0x10020000 0x1000>;
+			reg-names = "control";
+		};
+		L25: tile-reset-setter@110000 {
+			reg = <0x110000 0x1000>;
+			reg-names = "control";
+		};
+	};
+};

@@ -168,14 +168,12 @@ package scum_regs_pkg;
   localparam logic [31:0] R_CAP_DATA = 32'h00000000;
   localparam int unsigned CAP_DATA_A = 0;  // width 10
   localparam int unsigned CAP_DATA_B = 16;  // width 10
-  localparam logic [15:0] A_TL_CTRL = 16'h0700;  // rw: serial TileLink engine
+  localparam logic [15:0] A_TL_CTRL = 16'h0700;  // rw: serial TileLink host
   localparam logic [31:0] R_TL_CTRL = 32'h00000000;
   localparam int unsigned TL_CTRL_EN = 0;
-  localparam logic [15:0] A_TL_FRAME = 16'h0704;  // rw: frame length in bits, 1-256, both ways; change it only while TL_CTRL.EN is off
-  localparam logic [31:0] R_TL_FRAME = 32'h000000A4;
-  localparam logic [15:0] A_TL_TX = 16'h0708;  // wo: queue one 32-bit word of an outgoing frame (word 0 first; each word LSB first; the bits past the frame length in its last word are dropped). Dropped when full
+  localparam logic [15:0] A_TL_TX = 16'h0708;  // wo: queue one 32-bit TSI word for the chip: cmd (0 read, 1 write), address low, high, word count - 1 low, high, then for a write the data words. Dropped when full
   localparam logic [31:0] R_TL_TX = 32'h00000000;
-  localparam logic [15:0] A_TL_RX = 16'h070C;  // ro: the next word of the incoming frames, packed the same way (0 when empty; read TL_STATUS.RX_WORDS of them with a burst)
+  localparam logic [15:0] A_TL_RX = 16'h070C;  // ro: the next TSI word back (a read's data words; 0 when empty; read TL_STATUS.RX_WORDS of them with a burst)
   localparam logic [31:0] R_TL_RX = 32'h00000000;
   localparam logic [15:0] A_TL_STATUS = 16'h0710;  // ro: FIFO state
   localparam logic [31:0] R_TL_STATUS = 32'h00000000;

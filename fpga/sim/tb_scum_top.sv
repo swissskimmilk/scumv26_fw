@@ -92,90 +92,23 @@ module i2c_dev_model #(
     end
 endmodule
 
-// The DUT's end of serial TileLink, as SCuM-V24B's generated serdes behaves: 164-bit frames LSB
-// first, {chanId, opcode, param, size, source, address, data, corrupt, union, last}. It drives
-// TL_CLK, runs both shift registers on its rising edges (outputs change TCO_NS after), drops its
-// ready between frames, and answers A-channel Get / PutFullData / PutPartialData from a word
-// memory with D-channel AccessAckData / AccessAck. STALL makes its ready drop every few bits.
-module stl_chip_model #(
-    parameter real HALF_NS = 50.0,  // 10 MHz
-    parameter real TCO_NS = 3.0
+// The DUT's end of serial TileLink with no chip behind it: TL_CLK at 10 MHz and the DUT's
+// outputs idle (valid and ready low) once it is powered, high-Z before. The link itself is
+// checked against the real chip RTL in tb_chip.sv (run.ps1 -Chip).
+module stl_idle_model #(
+    parameter real HALF_NS = 50.0  // 10 MHz
 ) (
     input  logic run,          // the DUT is powered
-    input  logic stall,
     output wire  clk,
-    input  wire  val_in, dat_in,   // from the FPGA
-    output logic rdy_in,
-    output logic val_out, dat_out, // to the FPGA
-    input  wire  rdy_out
+    output wire  rdy_in,
+    output wire  val_out, dat_out
 );
-    logic [63:0] mem [logic [63:0]];
-    logic [163:0] rx, tx;
-    int rn = 0, tn = 0, gap = 0, frames_in = 0, stall_n = 0;
-    logic [163:0] outq [$];
-    logic receiving = 0, sending = 0;
     logic ck = 0;
     always #(HALF_NS) if (run) ck = ~ck;
     assign clk = run ? ck : 1'bz;
-    // outputs: high-Z until powered
-    logic rdy_q = 0, val_q = 0, dat_q = 0;
-    assign rdy_in = run ? rdy_q : 1'bz;
-    assign val_out = run ? val_q : 1'bz;
-    assign dat_out = run ? dat_q : 1'bz;
-
-    function automatic logic [163:0] frame(logic [2:0] chan, opcode, param, logic [7:0] size,
-                                           logic [7:0] source, logic [63:0] addr, data,
-                                           logic [8:0] un);
-        return {chan, opcode, param, size, source, addr, data, 1'b0, un, 1'b1};
-    endfunction
-
-    always @(posedge ck) begin
-        logic take, give;
-        take = rdy_q && val_in === 1'b1;
-        give = val_q && rdy_out === 1'b1;
-        // ---- deserialiser ----
-        if (take) begin
-            rx[rn] = dat_in;
-            rn++;
-            if (rn == 164) begin
-                logic [2:0] chan, op;
-                logic [63:0] a, d;
-                logic [7:0] m;
-                rn = 0;
-                frames_in++;
-                chan = rx[163:161]; op = rx[160:158]; a = rx[138:75]; d = rx[74:11]; m = rx[8:1];
-                if (chan == 0 && op == 4)
-                    outq.push_back(frame(3, 1, 0, rx[154:147], rx[146:139], 0,
-                                         mem.exists(a & ~64'h7) ? mem[a & ~64'h7] : 64'h0, 0));
-                else if (chan == 0 && (op == 0 || op == 1)) begin
-                    logic [63:0] w;
-                    w = mem.exists(a & ~64'h7) ? mem[a & ~64'h7] : 64'h0;
-                    for (int i = 0; i < 8; i++) if (m[i]) w[8*i +: 8] = d[8*i +: 8];
-                    mem[a & ~64'h7] = w;
-                    outq.push_back(frame(3, 0, 0, rx[154:147], rx[146:139], 0, 0, 0));
-                end
-                gap = 2;  // ready drops between frames, as the generated deserialiser's does
-            end
-        end
-        // ---- serialiser ----
-        if (give) begin
-            tn++;
-            tx = tx >> 1;
-            if (tn == 164) sending = 0;
-        end else if (!sending && outq.size() > 0) begin
-            tx = outq.pop_front();
-            tn = 0;
-            sending = 1;
-        end
-        #(TCO_NS);
-        if (gap > 0) begin
-            gap--;
-            rdy_q = 0;
-        end else if (stall && ++stall_n % 5 == 0) rdy_q = 0;
-        else rdy_q = 1;
-        val_q = sending;
-        dat_q = sending ? tx[0] : 1'b0;
-    end
+    assign rdy_in = run ? 1'b0 : 1'bz;
+    assign val_out = run ? 1'b0 : 1'bz;
+    assign dat_out = run ? 1'b0 : 1'bz;
 endmodule
 
 module tb_scum_top;
@@ -187,64 +120,7 @@ module tb_scum_top;
     real dut_half = 10.0;                // 50 MHz to start
     always #(dut_half) dut_clk = ~dut_clk;
 
-    // ---------------- FT2232H model ----------------
-    // PC -> FPGA bytes wait in to_fpga; FPGA -> PC bytes land in from_fpga.
-    byte unsigned to_fpga[$], from_fpga[$];
-    logic rxf_n = 1, txe_n = 0, rd_n, wr_n;
-    wire [7:0] ft_d;
-    logic [7:0] ft_drive;
-    logic ft_drive_en = 0;
-    assign ft_d = ft_drive_en ? ft_drive : 8'bz;
-    realtime rd_fall, wr_fall, d_change;
-    int timing_errors = 0;
-    bit armed = 0;          // ignore the X-to-1 edges on RD#/WR# before the FPGA leaves reset
-    initial #500 armed = 1;
-
-    // RXF# low while a byte waits; high for a 50 ns precharge after each RD#.
-    always begin
-        rxf_n = 1;
-        wait (to_fpga.size() > 0);
-        rxf_n = 0;
-        @(posedge rd_n);
-        #50;
-    end
-    always @(negedge rd_n) if (armed) begin
-        rd_fall = $realtime;
-        if (to_fpga.size() == 0) begin
-            $display("ERROR %0t: RD# with RXF# high", $time);
-            timing_errors++;
-        end
-        #10 begin ft_drive = to_fpga[0]; ft_drive_en = 1; end  // RD# to data <= 14 ns
-    end
-    always @(posedge rd_n) if (armed) begin
-        if ($realtime - rd_fall < 30.0) begin
-            $display("ERROR %0t: RD# low only %0.1f ns", $time, $realtime - rd_fall);
-            timing_errors++;
-        end
-        ft_drive_en = 0;
-        void'(to_fpga.pop_front());
-    end
-    always @(ft_d) if (!ft_drive_en) d_change = $realtime;
-    always @(negedge wr_n) if (armed) begin
-        wr_fall = $realtime;
-        if ($realtime - d_change < 5.0) begin
-            $display("ERROR %0t: data changed %0.1f ns before WR#", $time, $realtime - d_change);
-            timing_errors++;
-        end
-    end
-    always @(posedge wr_n) if (armed) begin : wr_rise
-        logic [7:0] got;
-        got = ft_d;
-        if ($realtime - wr_fall < 30.0) begin
-            $display("ERROR %0t: WR# low only %0.1f ns", $time, $realtime - wr_fall);
-            timing_errors++;
-        end
-        from_fpga.push_back(got);
-        #4 if (ft_d !== got) begin
-            $display("ERROR %0t: data not held after WR#", $time);
-            timing_errors++;
-        end
-    end
+    `include "tb_host.svh"
 
     // ---------------- board around the FPGA ----------------
     logic alert_n = 1, button_n = 1;
@@ -257,11 +133,8 @@ module tb_scum_top;
     wire [2:0] led;
     logic dut_drives = 0;            // the DUT's outputs, once it is "powered"
     assign scan_out = dut_drives ? 1'b1 : 1'bz;
-    logic tl_stall = 0;
-    stl_chip_model chip (
-        .run(dut_drives), .stall(tl_stall), .clk(tl_clk),
-        .val_in(tl_val_in), .dat_in(tl_dat_in), .rdy_in(rdy_in),
-        .val_out(tl_val_out), .dat_out(tl_dat_out), .rdy_out(rdy_out)
+    stl_idle_model chip (
+        .run(dut_drives), .clk(tl_clk), .rdy_in(rdy_in), .val_out(tl_val_out), .dat_out(tl_dat_out)
     );
     // DUT UART: the testbench's own serial port at UART_DIV = 100 (1 Mbaud)
     wire uart_tx;
@@ -352,54 +225,6 @@ module tb_scum_top;
         .ADC_SDIO(sdio), .LED(led)
     );
 
-    // ---------------- host side ----------------
-    int fails = 0, checks = 0;
-
-    task automatic check(string what, logic [31:0] got, logic [31:0] want);
-        checks++;
-        if (got !== want) begin
-            fails++;
-            $display("FAIL %-44s got 0x%08h want 0x%08h", what, got, want);
-        end else $display("pass %-44s 0x%08h", what, got);
-    endtask
-
-    task automatic check_range(string what, longint got, longint lo, longint hi);
-        checks++;
-        if (got < lo || got > hi) begin
-            fails++;
-            $display("FAIL %-44s got %0d want %0d..%0d", what, got, lo, hi);
-        end else $display("pass %-44s %0d", what, got);
-    endtask
-
-    task automatic send(byte unsigned b[]);
-        foreach (b[i]) to_fpga.push_back(b[i]);
-    endtask
-
-    task automatic recv(int n, output byte unsigned b[]);
-        b = new[n];
-        for (int i = 0; i < n; i++) begin
-            wait (from_fpga.size() > 0);
-            b[i] = from_fpga.pop_front();
-        end
-    endtask
-
-    task automatic wr(logic [15:0] a, logic [31:0] d);
-        byte unsigned r[];
-        send('{CMD_WRITE, a[7:0], a[15:8], d[7:0], d[15:8], d[23:16], d[31:24]});
-        recv(1, r);
-        if (r[0] != ACK) begin
-            fails++;
-            $display("FAIL write 0x%04h: reply 0x%02h, not K", a, r[0]);
-        end
-    endtask
-
-    task automatic rd(logic [15:0] a, output logic [31:0] d);
-        byte unsigned r[];
-        send('{CMD_READ, a[7:0], a[15:8]});
-        recv(4, r);
-        d = {r[3], r[2], r[1], r[0]};
-    endtask
-
     // One I2C transaction: returns I2C_STATUS once BUSY has gone.
     task automatic i2c(logic [31:0] cmd, output logic [31:0] status);
         wr(A_I2C_CMD, cmd);
@@ -409,29 +234,6 @@ module tb_scum_top;
     function automatic logic [31:0] i2c_cmd(logic [6:0] addr, int wlen, int rlen, bit sep = 0);
         return addr | (wlen << I2C_CMD_WLEN) | (rlen << I2C_CMD_RLEN) | (sep << I2C_CMD_SEP);
     endfunction
-
-    // Serial TileLink frames as the host packs them: six TL_TX words, LSB first.
-    function automatic logic [163:0] tl_a(logic [2:0] op, logic [63:0] addr, logic [63:0] data,
-                                          logic [7:0] mask, logic [7:0] source = 0);
-        return {3'd0, op, 3'd0, 8'd2, source, addr, data, 1'b0, {1'b0, mask}, 1'b1};
-    endfunction
-
-    task automatic tl_send(logic [163:0] f);
-        for (int i = 0; i < 6; i++) wr(A_TL_TX, 32'(f >> (32 * i)));
-    endtask
-
-    task automatic tl_recv(int frames, output logic [163:0] got[]);
-        logic [31:0] s;
-        byte unsigned b[];
-        got = new[frames];
-        do rd(A_TL_STATUS, s); while (s[TL_STATUS_RX_WORDS +: 12] < 6 * frames);
-        send('{CMD_BURST, A_TL_RX[7:0], A_TL_RX[15:8], 8'(6 * frames), 8'd0, 8'd0, 8'd0});
-        recv(24 * frames, b);
-        for (int f = 0; f < frames; f++) begin
-            got[f] = '0;
-            for (int i = 0; i < 24; i++) got[f] |= 164'(b[24 * f + i]) << (8 * i);
-        end
-    endtask
 
     // one byte from FPGA_UART_TX
     task automatic uart_get(output logic [7:0] b);
@@ -459,7 +261,6 @@ module tb_scum_top;
     logic [31:0] v, w;
     byte unsigned r[];
     realtime t0, t1;
-    logic [163:0] f[];
     logic [7:0] ub0, ub1;
 
     initial begin
@@ -736,45 +537,26 @@ module tb_scum_top;
         check("FEATURES.TL", R_FEATURES[FEATURES_TL], 1);
         #1_100_000;  // a whole millisecond of TL_CLK
         rd(A_TL_CLK_KHZ, v);   check_range("TL_CLK_KHZ (10 MHz from the DUT)", v, 9_990, 10_010);
-        rd(A_TL_FRAME, v);     check("TL_FRAME default", v, 164);
         wr(A_TL_TX, 32'h1234);
         rd(A_TL_STATUS, v);    check("TL_TX ignored while disabled", v[TL_STATUS_TX_FREE +: 12], TL_FIFO);
         check("TL_VAL_IN is DUT GPIO while disabled", dut.pad_oe[PIN_TL_VAL_IN] && tl_val_in === 1'b0, 1);
         wr(A_TL_CTRL, 1);
-        #1000;
-        check("engine ready for the DUT's frames (RDY_OUT)", rdy_out, 1);
-        check("engine idle (TL_VAL_IN low)", tl_val_in, 0);
-        // PutFullData 0xCAFEF00D to 0x8000_0010, then read it back with a Get
-        tl_send(tl_a(0, 64'h8000_0010, 64'hCAFE_F00D, 8'h0F));
-        tl_recv(1, f);
-        check("Put: AccessAck (chan 3, opcode 0)", {f[0][163:161], f[0][160:158]}, {3'd3, 3'd0});
-        check("Put landed in the DUT's memory", chip.mem[64'h8000_0010][31:0], 32'hCAFE_F00D);
-        tl_send(tl_a(4, 64'h8000_0010, 0, 8'h0F));
-        tl_recv(1, f);
-        check("Get: AccessAckData (chan 3, opcode 1)", {f[0][163:161], f[0][160:158]}, {3'd3, 3'd1});
-        check("Get: data", f[0][42:11], 32'hCAFE_F00D);
-        check("Get: size echoed", f[0][154:147], 2);
-        // three requests queued back to back, with the DUT's ready dropping every fifth bit
-        tl_stall = 1;
-        tl_send(tl_a(1, 64'h8000_0020, 64'h1111_2222_3333_4444, 8'hF0, 1));
-        tl_send(tl_a(4, 64'h8000_0020, 0, 8'hFF, 2));
-        tl_send(tl_a(4, 64'h8000_0010, 0, 8'hFF, 3));
-        rd(A_TL_STATUS, v);    check("TX_BUSY while frames go out", v[TL_STATUS_TX_BUSY], 1);
-        tl_recv(3, f);
-        tl_stall = 0;
-        check("stalled: all 5 frames reached the DUT", chip.frames_in, 5);
-        check("PutPartial: AccessAck, source 1", {f[0][160:158], f[0][146:139]}, {3'd0, 8'd1});
-        check("PutPartial: masked bytes written", f[1][74:43], 32'h1111_2222);
-        check("PutPartial: unmasked bytes untouched", f[1][42:11], 32'h0);
-        check("Get order and source", {f[2][146:139], f[2][42:11]}, {8'd3, 32'hCAFE_F00D});
-        rd(A_TL_STATUS, v);    check("TL_STATUS idle and empty", v, TL_FIFO << TL_STATUS_TX_FREE);
+        #2000;
+        check("host idle (TL_VAL_IN low)", tl_val_in, 0);
+        // A TSI read: SerialRAM takes the five command words and offers its first phit; this DUT
+        // never raises its ready, so the phit waits and no answer comes (tb_chip.sv runs the link)
+        tsi_cmd(0, 64'h8000_0010, 1);
+        #5000;
+        rd(A_TL_STATUS, v);    check("TSI command taken from TL_TX", v, TL_FIFO << TL_STATUS_TX_FREE);
+        check("first phit offered (TL_VAL_IN high, DUT not ready)", tl_val_in, 1);
         rd(A_TL_RX, v);        check("TL_RX reads 0 when empty", v, 0);
-        // disabled: the pads go back to DUT GPIO and the FIFOs empty
-        tl_send(tl_a(4, 64'h8000_0010, 0, 8'hFF));
+        // disabled: the pads go back to DUT GPIO, SerialRAM is reset and the FIFOs empty
+        tsi_cmd(0, 64'h8000_0010, 1);
         wr(A_TL_CTRL, 0);
         #1000;
         rd(A_TL_STATUS, v);    check("TL_CTRL off empties the FIFOs", v, TL_FIFO << TL_STATUS_TX_FREE);
         check("RDY_OUT back to DUT_OUT's level", rdy_out, 0);
+        check("TL_VAL_IN back to DUT_OUT's level", tl_val_in, 0);
 
         $display("---- DUT UART");
         check("FEATURES.UART", R_FEATURES[FEATURES_UART], 1);

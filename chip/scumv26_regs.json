@@ -1,0 +1,3221 @@
+{
+ "chip": "SCuM-V26",
+ "config": "ScumConfig",
+ "notes": [
+  "RTC (`0x5000`): TASKS_START, TASKS_CLEAR and TASKS_TRIGOVRFLW are **levels**, not pulses: the counter runs while TASKS_START is 1 and is held at 0 while TASKS_CLEAR is 1, so write 0 back. Each reaches the RTC through a 32-deep async queue drained at the RTC clock, so a change takes effect ~32 RTC clocks after the write. The RTC clock is on-chip, not a pin: the 32 MHz analog clock / 32, ~1 MHz (Intra-Chip I/O sheet), so ~32 us. The counter block is **never reset** (V26 RTL: its reset synchroniser is reset by the signal it synchronises), so COUNTER and the prescale divider power up random and the first tick can take up to 4096 RTC clocks (~4 ms): write TASKS_CLEAR 1 then 0 before use. COUNTER crosses to the bus clock without synchronisation, so a read during a tick can be torn: read it twice. Found by `fpga/sim/run.ps1 -Chip`.",
+  "Core: one Rocket, `rv64imac` + Zicsr/Zifencei (device-tree ISA string), fast mul/div, no VM. **No floating point**: `WithFP16` is in the config but there is no FPU, so it adds nothing.",
+  "All buses at 350 MHz; CLINT timebase 350 kHz.",
+  "Caches: I$ and D$ are **2 KiB each** (32 sets x 1 way x 64 B), not the 8 KiB in the design decks.",
+  "Memory: 64 KiB scratchpad at `0x8000_0000`; boot ROM at `0x1_0000`; no off-chip memory port.",
+  "AFE and sensor-ADC blocks are commented out of `ScumConfig`: they are not on the chip.",
+  "Off-chip access is the serial TileLink port: testchipip `SerialTL` with `DecoupledInternalSyncSerialPhyParams(phitWidth = 1, flitWidth = 16, freqMHz = 350)`, client only (the host masters the chip's bus; the chip has no manager behind it). The chip drives TL_CLK.",
+  "The host reaches the chip through TSI, in whole aligned 32-bit words. The tuning (`0xA000`) and NFC (`0xD000`) registers sit at consecutive **byte** addresses, so four of them share a word: a field write is a read-modify-write of its word (host/chipregs.py does this).",
+  "boot-address-reg (`0x1000`) is testchipip's 64-bit boot address; clock-gater (`0x10_0000`) is the tile's clock enable and tile-reset-setter (`0x11_0000`) its reset (Chipyard standard blocks).",
+  "The NFC modem also contains a TSI-to-TileLink master (`TSIToTileLink`), so NFC can reach the bus."
+ ],
+ "address_map": [
+  {
+   "base": 4096,
+   "size": 4096,
+   "name": "boot-address-reg@1000"
+  },
+  {
+   "base": 20480,
+   "size": 4096,
+   "name": "scumv-rtc-timer@5000"
+  },
+  {
+   "base": 32768,
+   "size": 4096,
+   "name": "baseband@8000"
+  },
+  {
+   "base": 40960,
+   "size": 4096,
+   "name": "scumvtuning@a000"
+  },
+  {
+   "base": 53248,
+   "size": 4096,
+   "name": "nfc_modem@d000"
+  },
+  {
+   "base": 65536,
+   "size": 65536,
+   "name": "rom@10000"
+  },
+  {
+   "base": 1048576,
+   "size": 4096,
+   "name": "clock-gater@100000"
+  },
+  {
+   "base": 1114112,
+   "size": 4096,
+   "name": "tile-reset-setter@110000"
+  },
+  {
+   "base": 33554432,
+   "size": 65536,
+   "name": "clint@2000000"
+  },
+  {
+   "base": 201326592,
+   "size": 67108864,
+   "name": "interrupt-controller@c000000"
+  },
+  {
+   "base": 268500992,
+   "size": 4096,
+   "name": "gpio@10010000"
+  },
+  {
+   "base": 268566528,
+   "size": 4096,
+   "name": "serial@10020000"
+  },
+  {
+   "base": 2147483648,
+   "size": 65536,
+   "name": "memory@80000000"
+  }
+ ],
+ "blocks": [
+  {
+   "key": "boot",
+   "title": "Boot address",
+   "generated": "boot-address-reg.At0x1000",
+   "dts": "boot-address-reg",
+   "base": 4096,
+   "size": 4096,
+   "source": null,
+   "registers": [
+    {
+     "name": "boot_addr",
+     "address": 4096,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "boot_addr_7_0",
+       "access": "RW",
+       "description": "boot address bits 7:0 (testchipip BootAddrReg; the core jumps here after a TSI boot)",
+       "reset": null,
+       "word": 4096,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "boot_addr_15_8",
+       "access": "RW",
+       "description": "boot address bits 15:8 (testchipip BootAddrReg; the core jumps here after a TSI boot)",
+       "reset": null,
+       "word": 4096,
+       "lsb": 8,
+       "width": 8,
+       "reg_lsb": 8,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "boot_addr_23_16",
+       "access": "RW",
+       "description": "boot address bits 23:16 (testchipip BootAddrReg; the core jumps here after a TSI boot)",
+       "reset": null,
+       "word": 4096,
+       "lsb": 16,
+       "width": 8,
+       "reg_lsb": 16,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "boot_addr_31_24",
+       "access": "RW",
+       "description": "boot address bits 31:24 (testchipip BootAddrReg; the core jumps here after a TSI boot)",
+       "reset": null,
+       "word": 4096,
+       "lsb": 24,
+       "width": 8,
+       "reg_lsb": 24,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "boot_addr_39_32",
+       "access": "RW",
+       "description": "boot address bits 39:32 (testchipip BootAddrReg; the core jumps here after a TSI boot)",
+       "reset": null,
+       "word": 4100,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 32,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "boot_addr_47_40",
+       "access": "RW",
+       "description": "boot address bits 47:40 (testchipip BootAddrReg; the core jumps here after a TSI boot)",
+       "reset": null,
+       "word": 4100,
+       "lsb": 8,
+       "width": 8,
+       "reg_lsb": 40,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "boot_addr_55_48",
+       "access": "RW",
+       "description": "boot address bits 55:48 (testchipip BootAddrReg; the core jumps here after a TSI boot)",
+       "reset": null,
+       "word": 4100,
+       "lsb": 16,
+       "width": 8,
+       "reg_lsb": 48,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "boot_addr_63_56",
+       "access": "RW",
+       "description": "boot address bits 63:56 (testchipip BootAddrReg; the core jumps here after a TSI boot)",
+       "reset": null,
+       "word": 4100,
+       "lsb": 24,
+       "width": 8,
+       "reg_lsb": 56,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "rtc",
+   "title": "RTC timer",
+   "generated": "scumv-rtc-timer.At0x5000",
+   "dts": "scumv-rtc-timer",
+   "base": 20480,
+   "size": 4096,
+   "source": "rtc-timer/src/main/scala/RTCTimer.scala",
+   "registers": [
+    {
+     "name": "TASKS_START",
+     "address": 20480,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "TASKS_START",
+       "access": "W",
+       "description": "Start RTC COUNTER",
+       "reset": 0,
+       "word": 20480,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "TASKS_CLEAR",
+     "address": 20484,
+     "offset": 4,
+     "fields": [
+      {
+       "name": "TASKS_CLEAR",
+       "access": "W",
+       "description": "Clear RTC COUNTER",
+       "reset": 0,
+       "word": 20484,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "TASKS_TRIGOVRFLW",
+     "address": 20488,
+     "offset": 8,
+     "fields": [
+      {
+       "name": "TASKS_TRIGOVRFLW",
+       "access": "W",
+       "description": "Set COUNTER to 0xFFFFF0",
+       "reset": 0,
+       "word": 20488,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "INTENSET",
+     "address": 20492,
+     "offset": 12,
+     "fields": [
+      {
+       "name": "INTENSET",
+       "access": "W",
+       "description": "Enable interrupt for different events (Tick, overflow, compare[0], compare[1], compare[2], compare[3])",
+       "reset": 0,
+       "word": 20492,
+       "lsb": 0,
+       "width": 6,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "COUNTER",
+     "address": 20496,
+     "offset": 16,
+     "fields": [
+      {
+       "name": "COUNTER",
+       "access": "R",
+       "description": "Current COUNTER value",
+       "reset": 0,
+       "word": 20496,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "PRESCALER",
+     "address": 20500,
+     "offset": 20,
+     "fields": [
+      {
+       "name": "PRESCALER",
+       "access": "W",
+       "description": "12 bit prescaler for COUNTER frequency. Must be written when RTC is stopped",
+       "reset": 0,
+       "word": 20500,
+       "lsb": 0,
+       "width": 12,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "COMPARE0",
+     "address": 20504,
+     "offset": 24,
+     "fields": [
+      {
+       "name": "COMPARE0",
+       "access": "W",
+       "description": "Compare register 0",
+       "reset": 0,
+       "word": 20504,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "COMPARE1",
+     "address": 20508,
+     "offset": 28,
+     "fields": [
+      {
+       "name": "COMPARE1",
+       "access": "W",
+       "description": "Compare register 1",
+       "reset": 0,
+       "word": 20508,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "COMPARE2",
+     "address": 20512,
+     "offset": 32,
+     "fields": [
+      {
+       "name": "COMPARE2",
+       "access": "W",
+       "description": "Compare register 2",
+       "reset": 0,
+       "word": 20512,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "COMPARE3",
+     "address": 20516,
+     "offset": 36,
+     "fields": [
+      {
+       "name": "COMPARE3",
+       "access": "W",
+       "description": "Compare register 3",
+       "reset": 0,
+       "word": 20516,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "baseband",
+   "title": "Baseband modem",
+   "generated": "baseband.At0x8000",
+   "dts": "baseband",
+   "base": 32768,
+   "size": 4096,
+   "source": "baseband/src/main/scala/baseband/BasebandModem.scala",
+   "registers": [
+    {
+     "name": "inst",
+     "address": 32768,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "inst",
+       "access": "W",
+       "description": "",
+       "reset": null,
+       "word": 32768,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": true,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "additionalData",
+     "address": 32772,
+     "offset": 4,
+     "fields": [
+      {
+       "name": "additionalData",
+       "access": "W",
+       "description": "",
+       "reset": null,
+       "word": 32772,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "status0",
+     "address": 32776,
+     "offset": 8,
+     "fields": [
+      {
+       "name": "status0",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32776,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "status1",
+     "address": 32780,
+     "offset": 12,
+     "fields": [
+      {
+       "name": "status1",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32780,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "status2",
+     "address": 32784,
+     "offset": 16,
+     "fields": [
+      {
+       "name": "status2",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32784,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "status3",
+     "address": 32788,
+     "offset": 20,
+     "fields": [
+      {
+       "name": "status3",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32788,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "baseband_20",
+     "address": 32800,
+     "offset": 32,
+     "fields": [
+      {
+       "name": "debug_enable",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32800,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_vga_gain_ctrl",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32800,
+       "lsb": 1,
+       "width": 12,
+       "reg_lsb": 1,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_vgaAtten_reset",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32800,
+       "lsb": 13,
+       "width": 1,
+       "reg_lsb": 13,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_vgaAtten_useAGC",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32800,
+       "lsb": 14,
+       "width": 1,
+       "reg_lsb": 14,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_vgaAtten_sampleWindow",
+       "access": "RW",
+       "description": "",
+       "reset": 22,
+       "word": 32800,
+       "lsb": 15,
+       "width": 10,
+       "reg_lsb": 15,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "baseband_24",
+     "address": 32804,
+     "offset": 36,
+     "fields": [
+      {
+       "name": "i_vgaAtten_idealPeakToPeak",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 32804,
+       "lsb": 0,
+       "width": 10,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_vgaAtten_toleranceP2P",
+       "access": "RW",
+       "description": "",
+       "reset": 10,
+       "word": 32804,
+       "lsb": 10,
+       "width": 10,
+       "reg_lsb": 10,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_vgaAtten_gainInc",
+       "access": "RW",
+       "description": "",
+       "reset": 1,
+       "word": 32804,
+       "lsb": 20,
+       "width": 8,
+       "reg_lsb": 20,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "baseband_28",
+     "address": 32808,
+     "offset": 40,
+     "fields": [
+      {
+       "name": "i_vgaAtten_gainDec",
+       "access": "RW",
+       "description": "",
+       "reset": 4,
+       "word": 32808,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_DCO_useDCO",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32808,
+       "lsb": 8,
+       "width": 1,
+       "reg_lsb": 8,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_DCO_reset",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32808,
+       "lsb": 9,
+       "width": 1,
+       "reg_lsb": 9,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_DCO_gain",
+       "access": "RW",
+       "description": "",
+       "reset": 32,
+       "word": 32808,
+       "lsb": 10,
+       "width": 8,
+       "reg_lsb": 10,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "current_dac_vco",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32808,
+       "lsb": 18,
+       "width": 6,
+       "reg_lsb": 18,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "baseband_2C",
+     "address": 32812,
+     "offset": 44,
+     "fields": [
+      {
+       "name": "enable_rx_aabuf",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_rx_aadiv",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 1,
+       "width": 1,
+       "reg_lsb": 1,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_rx_adc",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 2,
+       "width": 1,
+       "reg_lsb": 2,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_rx_bbck",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 3,
+       "width": 1,
+       "reg_lsb": 3,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_rx_lobuf",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 4,
+       "width": 1,
+       "reg_lsb": 4,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_rx_mxdiv2",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 5,
+       "width": 1,
+       "reg_lsb": 5,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_rx_vga",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 6,
+       "width": 1,
+       "reg_lsb": 6,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_tx_div2",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 7,
+       "width": 1,
+       "reg_lsb": 7,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_tx_lobuf",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 8,
+       "width": 1,
+       "reg_lsb": 8,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_tx_pa",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 9,
+       "width": 1,
+       "reg_lsb": 9,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_vco_en",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 10,
+       "width": 1,
+       "reg_lsb": 10,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enable_vco_enmod",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32812,
+       "lsb": 11,
+       "width": 1,
+       "reg_lsb": 11,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "lutCmd",
+     "address": 32816,
+     "offset": 48,
+     "fields": [
+      {
+       "name": "lutCmd",
+       "access": "W",
+       "description": "",
+       "reset": null,
+       "word": 32816,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": true,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "rxErrorMessage",
+     "address": 32820,
+     "offset": 52,
+     "fields": [
+      {
+       "name": "rxErrorMessage",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32820,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "rxFinishMessage",
+     "address": 32824,
+     "offset": 56,
+     "fields": [
+      {
+       "name": "rxFinishMessage",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32824,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "txErrorMessage",
+     "address": 32828,
+     "offset": 60,
+     "fields": [
+      {
+       "name": "txErrorMessage",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32828,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "firCmd",
+     "address": 32832,
+     "offset": 64,
+     "fields": [
+      {
+       "name": "firCmd",
+       "access": "W",
+       "description": "",
+       "reset": null,
+       "word": 32832,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": true,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "ifCounter_ifTickThreshold",
+     "address": 32836,
+     "offset": 68,
+     "fields": [
+      {
+       "name": "ifCounter_ifTickThreshold",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32836,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "adcTicks",
+     "address": 32840,
+     "offset": 72,
+     "fields": [
+      {
+       "name": "adcTicks",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32840,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "ifTicksPacket",
+     "address": 32844,
+     "offset": 76,
+     "fields": [
+      {
+       "name": "ifTicksPacket",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32844,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "adcTicksPacket",
+     "address": 32848,
+     "offset": 80,
+     "fields": [
+      {
+       "name": "adcTicksPacket",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32848,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "ifTicksPrevPacket",
+     "address": 32852,
+     "offset": 84,
+     "fields": [
+      {
+       "name": "ifTicksPrevPacket",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32852,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "adcTicksPrevPacket",
+     "address": 32856,
+     "offset": 88,
+     "fields": [
+      {
+       "name": "adcTicksPrevPacket",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32856,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "baseband_5C",
+     "address": 32860,
+     "offset": 92,
+     "fields": [
+      {
+       "name": "ifCounter_control_restartCounter",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32860,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "adcClockCounter_restart",
+       "access": "RW",
+       "description": "",
+       "reset": 1,
+       "word": 32860,
+       "lsb": 1,
+       "width": 1,
+       "reg_lsb": 1,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "adcClockCounter_mode",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32860,
+       "lsb": 2,
+       "width": 1,
+       "reg_lsb": 2,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "adcClockCounter_duration",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32860,
+       "lsb": 3,
+       "width": 8,
+       "reg_lsb": 3,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "baseband_94",
+     "address": 32916,
+     "offset": 148,
+     "fields": [
+      {
+       "name": "pwr_tuning",
+       "access": "RW",
+       "description": "",
+       "reset": 32,
+       "word": 32916,
+       "lsb": 0,
+       "width": 10,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "i_mux_ctrl",
+       "access": "RW",
+       "description": "",
+       "reset": 1,
+       "word": 32916,
+       "lsb": 10,
+       "width": 2,
+       "reg_lsb": 10,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rx_aa_is1",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32916,
+       "lsb": 12,
+       "width": 3,
+       "reg_lsb": 12,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rx_aa_is2",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32916,
+       "lsb": 15,
+       "width": 3,
+       "reg_lsb": 15,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rx_aafs",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32916,
+       "lsb": 18,
+       "width": 1,
+       "reg_lsb": 18,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rx_aag",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32916,
+       "lsb": 19,
+       "width": 2,
+       "reg_lsb": 19,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rx_adcdel",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32916,
+       "lsb": 21,
+       "width": 3,
+       "reg_lsb": 21,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "baseband_98",
+     "address": 32920,
+     "offset": 152,
+     "fields": [
+      {
+       "name": "rx_adcicmp",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rx_adcpw",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 3,
+       "width": 3,
+       "reg_lsb": 3,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rx_gmx",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 6,
+       "width": 2,
+       "reg_lsb": 6,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "tx_po",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 8,
+       "width": 3,
+       "reg_lsb": 8,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "tstmux_en",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 11,
+       "width": 1,
+       "reg_lsb": 11,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "tstmux_bufmode",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 12,
+       "width": 1,
+       "reg_lsb": 12,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "tstmux_sigsel",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 13,
+       "width": 4,
+       "reg_lsb": 13,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "tx_vco_ivco",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 17,
+       "width": 4,
+       "reg_lsb": 17,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "tx_vco_filt",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32920,
+       "lsb": 21,
+       "width": 1,
+       "reg_lsb": 21,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "test_ctrl",
+     "address": 32924,
+     "offset": 156,
+     "fields": [
+      {
+       "name": "test_ctrl",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 32924,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "adc_clock_ticks",
+     "address": 32928,
+     "offset": 160,
+     "fields": [
+      {
+       "name": "adc_clock_ticks",
+       "access": "R",
+       "description": "",
+       "reset": 0,
+       "word": 32928,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "lo_counter",
+     "address": 32944,
+     "offset": 176,
+     "fields": [
+      {
+       "name": "lo_counter",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 32944,
+       "lsb": 0,
+       "width": 64,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "adc_bits",
+     "address": 32960,
+     "offset": 192,
+     "fields": [
+      {
+       "name": "adc_bits",
+       "access": "R",
+       "description": "",
+       "reset": 0,
+       "word": 32960,
+       "lsb": 0,
+       "width": 64,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "tuning",
+   "title": "Oscillator / supply tuning",
+   "generated": "scumvtuning.At0xa000",
+   "dts": "scumvtuning",
+   "base": 40960,
+   "size": 4096,
+   "source": "scumvtuning/src/main/scala/SCUMVTuning.scala",
+   "registers": [
+    {
+     "name": "adc_tune_out_coarse",
+     "address": 40960,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "adc_tune_out_coarse",
+       "access": "RW",
+       "description": "",
+       "reset": 64,
+       "word": 40960,
+       "lsb": 0,
+       "width": 7,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "adc_tune_out_fine",
+     "address": 40961,
+     "offset": 1,
+     "fields": [
+      {
+       "name": "adc_tune_out_fine",
+       "access": "RW",
+       "description": "",
+       "reset": 8,
+       "word": 40960,
+       "lsb": 8,
+       "width": 8,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "dig_tune_out",
+     "address": 40962,
+     "offset": 2,
+     "fields": [
+      {
+       "name": "dig_tune_out",
+       "access": "RW",
+       "description": "",
+       "reset": 127,
+       "word": 40960,
+       "lsb": 16,
+       "width": 7,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "sel_cpu_clk",
+     "address": 40963,
+     "offset": 3,
+     "fields": [
+      {
+       "name": "sel_cpu_clk",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 40960,
+       "lsb": 24,
+       "width": 2,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "sel_debug_clk",
+     "address": 40964,
+     "offset": 4,
+     "fields": [
+      {
+       "name": "sel_debug_clk",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 40964,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "bgr_temp_ctrl",
+     "address": 40965,
+     "offset": 5,
+     "fields": [
+      {
+       "name": "bgr_temp_ctrl",
+       "access": "RW",
+       "description": "",
+       "reset": 21,
+       "word": 40964,
+       "lsb": 8,
+       "width": 5,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "bgr_vref_ctrl",
+     "address": 40966,
+     "offset": 6,
+     "fields": [
+      {
+       "name": "bgr_vref_ctrl",
+       "access": "RW",
+       "description": "",
+       "reset": 15,
+       "word": 40964,
+       "lsb": 16,
+       "width": 5,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "clk_ovrd",
+     "address": 40967,
+     "offset": 7,
+     "fields": [
+      {
+       "name": "clk_ovrd",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 40964,
+       "lsb": 24,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "nfc",
+   "title": "NFC modem",
+   "generated": "nfc_modem.At0xd000",
+   "dts": "nfc_modem",
+   "base": 53248,
+   "size": 4096,
+   "source": "nfc-modem/src/main/scala/NFCModem.scala",
+   "registers": [
+    {
+     "name": "nfc_cap_dac_tuning_out",
+     "address": 53248,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "nfc_cap_dac_tuning_out",
+       "access": "RW",
+       "description": "",
+       "reset": 7,
+       "word": 53248,
+       "lsb": 0,
+       "width": 4,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "debug_mux_select",
+     "address": 53249,
+     "offset": 1,
+     "fields": [
+      {
+       "name": "debug_mux_select",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 53248,
+       "lsb": 8,
+       "width": 7,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "crc_pass",
+     "address": 53250,
+     "offset": 2,
+     "fields": [
+      {
+       "name": "crc_pass",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 53248,
+       "lsb": 16,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "crc_fail",
+     "address": 53251,
+     "offset": 3,
+     "fields": [
+      {
+       "name": "crc_fail",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 53248,
+       "lsb": 24,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "crc_val",
+     "address": 53252,
+     "offset": 4,
+     "fields": [
+      {
+       "name": "crc_val",
+       "access": "R",
+       "description": "",
+       "reset": null,
+       "word": 53252,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "clockgate",
+   "title": "Tile clock gater",
+   "generated": "clock-gater.At0x100000",
+   "dts": "clock-gater",
+   "base": 1048576,
+   "size": 4096,
+   "source": null,
+   "registers": [
+    {
+     "name": "tile0_clock_en",
+     "address": 1048576,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "tile0_clock_en",
+       "access": "RW",
+       "description": "clock enable for the core tile",
+       "reset": 1,
+       "word": 1048576,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "tilereset",
+   "title": "Tile reset setter",
+   "generated": "tile-reset-setter.At0x110000",
+   "dts": "tile-reset-setter",
+   "base": 1114112,
+   "size": 4096,
+   "source": null,
+   "registers": [
+    {
+     "name": "tile0_reset",
+     "address": 1114112,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "tile0_reset",
+       "access": "RW",
+       "description": "holds the core tile in reset",
+       "reset": null,
+       "word": 1114112,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "clint",
+   "title": "CLINT (timer, software interrupt)",
+   "generated": "clint.At0x2000000",
+   "dts": "clint",
+   "base": 33554432,
+   "size": 65536,
+   "source": null,
+   "registers": [
+    {
+     "name": "msip_0",
+     "address": 33554432,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "msip_0",
+       "access": "RW",
+       "description": "MSIP bit for Hart 0",
+       "reset": 0,
+       "word": 33554432,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "mtimecmp_0",
+     "address": 33570816,
+     "offset": 16384,
+     "fields": [
+      {
+       "name": "mtimecmp_0_0",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 33570816,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtimecmp_0_1",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 33570816,
+       "lsb": 8,
+       "width": 8,
+       "reg_lsb": 8,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtimecmp_0_2",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 33570816,
+       "lsb": 16,
+       "width": 8,
+       "reg_lsb": 16,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtimecmp_0_3",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 33570816,
+       "lsb": 24,
+       "width": 8,
+       "reg_lsb": 24,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtimecmp_0_4",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 33570820,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 32,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtimecmp_0_5",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 33570820,
+       "lsb": 8,
+       "width": 8,
+       "reg_lsb": 40,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtimecmp_0_6",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 33570820,
+       "lsb": 16,
+       "width": 8,
+       "reg_lsb": 48,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtimecmp_0_7",
+       "access": "RW",
+       "description": "",
+       "reset": null,
+       "word": 33570820,
+       "lsb": 24,
+       "width": 8,
+       "reg_lsb": 56,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "mtime",
+     "address": 33603576,
+     "offset": 49144,
+     "fields": [
+      {
+       "name": "mtime_0",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 33603576,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtime_1",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 33603576,
+       "lsb": 8,
+       "width": 8,
+       "reg_lsb": 8,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtime_2",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 33603576,
+       "lsb": 16,
+       "width": 8,
+       "reg_lsb": 16,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtime_3",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 33603576,
+       "lsb": 24,
+       "width": 8,
+       "reg_lsb": 24,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtime_4",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 33603580,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 32,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtime_5",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 33603580,
+       "lsb": 8,
+       "width": 8,
+       "reg_lsb": 40,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtime_6",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 33603580,
+       "lsb": 16,
+       "width": 8,
+       "reg_lsb": 48,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "mtime_7",
+       "access": "RW",
+       "description": "",
+       "reset": 0,
+       "word": 33603580,
+       "lsb": 24,
+       "width": 8,
+       "reg_lsb": 56,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "plic",
+   "title": "PLIC (interrupt controller)",
+   "generated": "interrupt-controller.At0xc000000",
+   "dts": "interrupt-controller",
+   "base": 201326592,
+   "size": 67108864,
+   "source": null,
+   "registers": [
+    {
+     "name": "priority_1",
+     "address": 201326596,
+     "offset": 4,
+     "fields": [
+      {
+       "name": "priority_1",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 1",
+       "reset": null,
+       "word": 201326596,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_2",
+     "address": 201326600,
+     "offset": 8,
+     "fields": [
+      {
+       "name": "priority_2",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 2",
+       "reset": null,
+       "word": 201326600,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_3",
+     "address": 201326604,
+     "offset": 12,
+     "fields": [
+      {
+       "name": "priority_3",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 3",
+       "reset": null,
+       "word": 201326604,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_4",
+     "address": 201326608,
+     "offset": 16,
+     "fields": [
+      {
+       "name": "priority_4",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 4",
+       "reset": null,
+       "word": 201326608,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_5",
+     "address": 201326612,
+     "offset": 20,
+     "fields": [
+      {
+       "name": "priority_5",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 5",
+       "reset": null,
+       "word": 201326612,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_6",
+     "address": 201326616,
+     "offset": 24,
+     "fields": [
+      {
+       "name": "priority_6",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 6",
+       "reset": null,
+       "word": 201326616,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_7",
+     "address": 201326620,
+     "offset": 28,
+     "fields": [
+      {
+       "name": "priority_7",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 7",
+       "reset": null,
+       "word": 201326620,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_8",
+     "address": 201326624,
+     "offset": 32,
+     "fields": [
+      {
+       "name": "priority_8",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 8",
+       "reset": null,
+       "word": 201326624,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_9",
+     "address": 201326628,
+     "offset": 36,
+     "fields": [
+      {
+       "name": "priority_9",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 9",
+       "reset": null,
+       "word": 201326628,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_10",
+     "address": 201326632,
+     "offset": 40,
+     "fields": [
+      {
+       "name": "priority_10",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 10",
+       "reset": null,
+       "word": 201326632,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_11",
+     "address": 201326636,
+     "offset": 44,
+     "fields": [
+      {
+       "name": "priority_11",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 11",
+       "reset": null,
+       "word": 201326636,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_12",
+     "address": 201326640,
+     "offset": 48,
+     "fields": [
+      {
+       "name": "priority_12",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 12",
+       "reset": null,
+       "word": 201326640,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_13",
+     "address": 201326644,
+     "offset": 52,
+     "fields": [
+      {
+       "name": "priority_13",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 13",
+       "reset": null,
+       "word": 201326644,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_14",
+     "address": 201326648,
+     "offset": 56,
+     "fields": [
+      {
+       "name": "priority_14",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 14",
+       "reset": null,
+       "word": 201326648,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_15",
+     "address": 201326652,
+     "offset": 60,
+     "fields": [
+      {
+       "name": "priority_15",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 15",
+       "reset": null,
+       "word": 201326652,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_16",
+     "address": 201326656,
+     "offset": 64,
+     "fields": [
+      {
+       "name": "priority_16",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 16",
+       "reset": null,
+       "word": 201326656,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_17",
+     "address": 201326660,
+     "offset": 68,
+     "fields": [
+      {
+       "name": "priority_17",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 17",
+       "reset": null,
+       "word": 201326660,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_18",
+     "address": 201326664,
+     "offset": 72,
+     "fields": [
+      {
+       "name": "priority_18",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 18",
+       "reset": null,
+       "word": 201326664,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "priority_19",
+     "address": 201326668,
+     "offset": 76,
+     "fields": [
+      {
+       "name": "priority_19",
+       "access": "RW",
+       "description": "Acting priority of interrupt source 19",
+       "reset": null,
+       "word": 201326668,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "pending",
+     "address": 201330688,
+     "offset": 4096,
+     "fields": [
+      {
+       "name": "pending_1",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 1 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 1,
+       "width": 1,
+       "reg_lsb": 1,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_2",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 2 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 2,
+       "width": 1,
+       "reg_lsb": 2,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_3",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 3 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 3,
+       "width": 1,
+       "reg_lsb": 3,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_4",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 4 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 4,
+       "width": 1,
+       "reg_lsb": 4,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_5",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 5 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 5,
+       "width": 1,
+       "reg_lsb": 5,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_6",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 6 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 6,
+       "width": 1,
+       "reg_lsb": 6,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_7",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 7 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 7,
+       "width": 1,
+       "reg_lsb": 7,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_8",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 8 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 8,
+       "width": 1,
+       "reg_lsb": 8,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_9",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 9 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 9,
+       "width": 1,
+       "reg_lsb": 9,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_10",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 10 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 10,
+       "width": 1,
+       "reg_lsb": 10,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_11",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 11 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 11,
+       "width": 1,
+       "reg_lsb": 11,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_12",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 12 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 12,
+       "width": 1,
+       "reg_lsb": 12,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_13",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 13 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 13,
+       "width": 1,
+       "reg_lsb": 13,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_14",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 14 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 14,
+       "width": 1,
+       "reg_lsb": 14,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_15",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 15 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 15,
+       "width": 1,
+       "reg_lsb": 15,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_16",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 16 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 16,
+       "width": 1,
+       "reg_lsb": 16,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_17",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 17 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 17,
+       "width": 1,
+       "reg_lsb": 17,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_18",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 18 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 18,
+       "width": 1,
+       "reg_lsb": 18,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "pending_19",
+       "access": "R",
+       "description": "Set to 1 if interrupt source 19 is pending, regardless of its enable or priority setting.",
+       "reset": null,
+       "word": 201330688,
+       "lsb": 19,
+       "width": 1,
+       "reg_lsb": 19,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "enables_0",
+     "address": 201334784,
+     "offset": 8192,
+     "fields": [
+      {
+       "name": "enables_0",
+       "access": "RW",
+       "description": "Targets 1-7. Set bits to 1 if interrupt should be enabled.",
+       "reset": null,
+       "word": 201334784,
+       "lsb": 1,
+       "width": 7,
+       "reg_lsb": 1,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enables_1",
+       "access": "RW",
+       "description": "Targets 8-15. Set bits to 1 if interrupt should be enabled.",
+       "reset": null,
+       "word": 201334784,
+       "lsb": 8,
+       "width": 8,
+       "reg_lsb": 8,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "enables_2",
+       "access": "RW",
+       "description": "Targets 16-19. Set bits to 1 if interrupt should be enabled.",
+       "reset": null,
+       "word": 201334784,
+       "lsb": 16,
+       "width": 4,
+       "reg_lsb": 16,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "plic_200000",
+     "address": 203423744,
+     "offset": 2097152,
+     "fields": [
+      {
+       "name": "threshold_0",
+       "access": "RW",
+       "description": "Interrupt & claim threshold for target 0. Maximum value is 7.",
+       "reset": null,
+       "word": 203423744,
+       "lsb": 0,
+       "width": 3,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "claim_complete_0",
+       "access": "RW",
+       "description": "Claim/Complete register for Target 0. Reading this register returns the claimed interrupt number and makes it no longer pending.Writing the interrupt number back completes the interrupt.",
+       "reset": null,
+       "word": 203423748,
+       "lsb": 0,
+       "width": 32,
+       "reg_lsb": 32,
+       "action": false,
+       "read_side_effect": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "gpio",
+   "title": "GPIO",
+   "generated": "gpio.At0x10010000",
+   "dts": "gpio",
+   "base": 268500992,
+   "size": 4096,
+   "source": null,
+   "registers": [
+    {
+     "name": "input_value",
+     "address": 268500992,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "input_value",
+       "access": "R",
+       "description": "Pin value",
+       "reset": null,
+       "word": 268500992,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "input_en",
+     "address": 268500996,
+     "offset": 4,
+     "fields": [
+      {
+       "name": "input_en",
+       "access": "RW",
+       "description": "Pin input enable",
+       "reset": 0,
+       "word": 268500996,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "output_en",
+     "address": 268501000,
+     "offset": 8,
+     "fields": [
+      {
+       "name": "output_en",
+       "access": "RW",
+       "description": "Pin output enable",
+       "reset": 0,
+       "word": 268501000,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "output_value",
+     "address": 268501004,
+     "offset": 12,
+     "fields": [
+      {
+       "name": "output_value",
+       "access": "RW",
+       "description": "Output value",
+       "reset": 0,
+       "word": 268501004,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "pue",
+     "address": 268501008,
+     "offset": 16,
+     "fields": [
+      {
+       "name": "pue",
+       "access": "RW",
+       "description": "Internal pull-up enable",
+       "reset": 0,
+       "word": 268501008,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "ds0",
+     "address": 268501012,
+     "offset": 20,
+     "fields": [
+      {
+       "name": "ds0",
+       "access": "RW",
+       "description": "Pin drive strength 0 selection",
+       "reset": 0,
+       "word": 268501012,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "rise_ie",
+     "address": 268501016,
+     "offset": 24,
+     "fields": [
+      {
+       "name": "rise_ie",
+       "access": "RW",
+       "description": "Rise interrupt enable",
+       "reset": 0,
+       "word": 268501016,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "rise_ip",
+     "address": 268501020,
+     "offset": 28,
+     "fields": [
+      {
+       "name": "rise_ip",
+       "access": "RW",
+       "description": "Rise interrupt pending",
+       "reset": null,
+       "word": 268501020,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "fall_ie",
+     "address": 268501024,
+     "offset": 32,
+     "fields": [
+      {
+       "name": "fall_ie",
+       "access": "RW",
+       "description": "Fall interrupt enable",
+       "reset": 0,
+       "word": 268501024,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "fall_ip",
+     "address": 268501028,
+     "offset": 36,
+     "fields": [
+      {
+       "name": "fall_ip",
+       "access": "RW",
+       "description": "Fall interrupt pending",
+       "reset": null,
+       "word": 268501028,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "high_ie",
+     "address": 268501032,
+     "offset": 40,
+     "fields": [
+      {
+       "name": "high_ie",
+       "access": "RW",
+       "description": "High interrupt enable",
+       "reset": 0,
+       "word": 268501032,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "high_ip",
+     "address": 268501036,
+     "offset": 44,
+     "fields": [
+      {
+       "name": "high_ip",
+       "access": "RW",
+       "description": "High interrupt pending",
+       "reset": null,
+       "word": 268501036,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "low_ie",
+     "address": 268501040,
+     "offset": 48,
+     "fields": [
+      {
+       "name": "low_ie",
+       "access": "RW",
+       "description": "Low interrupt enable",
+       "reset": 0,
+       "word": 268501040,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "low_ip",
+     "address": 268501044,
+     "offset": 52,
+     "fields": [
+      {
+       "name": "low_ip",
+       "access": "RW",
+       "description": "Low interrupt pending",
+       "reset": null,
+       "word": 268501044,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "out_xor",
+     "address": 268501056,
+     "offset": 64,
+     "fields": [
+      {
+       "name": "out_xor",
+       "access": "RW",
+       "description": "Output XOR (invert) enable",
+       "reset": 0,
+       "word": 268501056,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "passthru_high_ie",
+     "address": 268501060,
+     "offset": 68,
+     "fields": [
+      {
+       "name": "passthru_high_ie",
+       "access": "RW",
+       "description": "Pass-through active-high interrupt enable",
+       "reset": 0,
+       "word": 268501060,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "passthru_low_ie",
+     "address": 268501064,
+     "offset": 72,
+     "fields": [
+      {
+       "name": "passthru_low_ie",
+       "access": "RW",
+       "description": "Pass-through active-low interrupt enable",
+       "reset": 0,
+       "word": 268501064,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "uart",
+   "title": "UART",
+   "generated": "serial.At0x10020000",
+   "dts": "serial",
+   "base": 268566528,
+   "size": 4096,
+   "source": null,
+   "registers": [
+    {
+     "name": "txdata",
+     "address": 268566528,
+     "offset": 0,
+     "fields": [
+      {
+       "name": "data",
+       "access": "W",
+       "description": "Transmit data",
+       "reset": null,
+       "word": 268566528,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 0,
+       "action": true,
+       "read_side_effect": false
+      },
+      {
+       "name": "full",
+       "access": "R",
+       "description": "Transmit FIFO full",
+       "reset": null,
+       "word": 268566528,
+       "lsb": 31,
+       "width": 1,
+       "reg_lsb": 31,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "rxdata",
+     "address": 268566532,
+     "offset": 4,
+     "fields": [
+      {
+       "name": "data",
+       "access": "R",
+       "description": "Receive data",
+       "reset": null,
+       "word": 268566532,
+       "lsb": 0,
+       "width": 8,
+       "reg_lsb": 0,
+       "action": true,
+       "read_side_effect": true
+      },
+      {
+       "name": "empty",
+       "access": "R",
+       "description": "Receive FIFO empty",
+       "reset": null,
+       "word": 268566532,
+       "lsb": 31,
+       "width": 1,
+       "reg_lsb": 31,
+       "action": false,
+       "read_side_effect": true
+      }
+     ]
+    },
+    {
+     "name": "txctrl",
+     "address": 268566536,
+     "offset": 8,
+     "fields": [
+      {
+       "name": "txen",
+       "access": "RW",
+       "description": "Transmit enable",
+       "reset": 0,
+       "word": 268566536,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "nstop",
+       "access": "RW",
+       "description": "Number of stop bits",
+       "reset": 0,
+       "word": 268566536,
+       "lsb": 1,
+       "width": 1,
+       "reg_lsb": 1,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "txcnt",
+     "address": 268566538,
+     "offset": 10,
+     "fields": [
+      {
+       "name": "txcnt",
+       "access": "RW",
+       "description": "Transmit watermark level",
+       "reset": 0,
+       "word": 268566536,
+       "lsb": 16,
+       "width": 4,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "rxen",
+     "address": 268566540,
+     "offset": 12,
+     "fields": [
+      {
+       "name": "rxen",
+       "access": "RW",
+       "description": "Receive enable",
+       "reset": 0,
+       "word": 268566540,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "rxcnt",
+     "address": 268566542,
+     "offset": 14,
+     "fields": [
+      {
+       "name": "rxcnt",
+       "access": "RW",
+       "description": "Receive watermark level",
+       "reset": 0,
+       "word": 268566540,
+       "lsb": 16,
+       "width": 4,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "ie",
+     "address": 268566544,
+     "offset": 16,
+     "fields": [
+      {
+       "name": "txwm_ie",
+       "access": "RW",
+       "description": "Transmit watermark interrupt enable",
+       "reset": 0,
+       "word": 268566544,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rxwm_ie",
+       "access": "RW",
+       "description": "Receive watermark interrupt enable",
+       "reset": 0,
+       "word": 268566544,
+       "lsb": 1,
+       "width": 1,
+       "reg_lsb": 1,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "ip",
+     "address": 268566548,
+     "offset": 20,
+     "fields": [
+      {
+       "name": "txwm_ip",
+       "access": "R",
+       "description": "Transmit watermark interrupt pending",
+       "reset": null,
+       "word": 268566548,
+       "lsb": 0,
+       "width": 1,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      },
+      {
+       "name": "rxwm_ip",
+       "access": "R",
+       "description": "Receive watermark interrupt pending",
+       "reset": null,
+       "word": 268566548,
+       "lsb": 1,
+       "width": 1,
+       "reg_lsb": 1,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    },
+    {
+     "name": "div",
+     "address": 268566552,
+     "offset": 24,
+     "fields": [
+      {
+       "name": "div",
+       "access": "RW",
+       "description": "Baud rate divisor",
+       "reset": 379,
+       "word": 268566552,
+       "lsb": 0,
+       "width": 16,
+       "reg_lsb": 0,
+       "action": false,
+       "read_side_effect": false
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

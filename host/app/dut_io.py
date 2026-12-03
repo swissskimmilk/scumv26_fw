@@ -1,6 +1,6 @@
 """DUT I/O tab: every DUT control pin by name, plus reset/boot shortcuts and the serial
-TileLink engine. Every pad is bidirectional in the FPGA, so each row's direction button turns
-the pin around (except the TileLink pins while the engine owns them)."""
+TileLink host. Every pad is bidirectional in the FPGA, so each row's direction button turns
+the pin around (except the TileLink pins while the host owns them)."""
 from pathlib import Path
 
 from PySide6.QtCore import QTimer

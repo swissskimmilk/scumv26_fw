@@ -25,9 +25,9 @@ A capture fills the buffer at once with an I/Q tone on the DUT's 2 MHz IF (`adc.
 `adc.amplitude` in codes; A the cosine, B the sine) plus a little noise, or with the test-pattern
 codes while they are enabled. `adc.dclk = False` stops the clock: captures then never finish.
 
-While the DUT is powered it clocks its serial TileLink port (`stl.clock`), and frames queued in
-TL_TX reach `stl`, a word memory (`stl.mem`, keyed by 8-byte-aligned address) that answers Get,
-PutFullData and PutPartialData as the chip would. The DUT UART echoes what it is sent at
+While the DUT is powered it clocks its serial TileLink port (`stl.clock`), and TSI commands
+queued in TL_TX reach `stl`, the chip's address space as 32-bit words (`stl.mem`, keyed by
+word-aligned address; `stl.read` / `stl.write` are the hooks a register model overrides). The DUT UART echoes what it is sent at
 `uart_dut_baud` (`uart_echo`), and `uart_say(data)` sends bytes from the DUT; at any other baud
 rate a byte arrives as a framing error.
 """
@@ -39,8 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fpga"))
 import regmap as rm  # noqa: E402
-from scum import (INA, TL_A, TL_ACK, TL_ACK_DATA, TL_D, TL_GET, TL_PUT_FULL,  # noqa: E402
-                  TL_PUT_PARTIAL, tl_pack, tl_unpack, vbat_from_dac as VBAT)
+from scum import INA, TSI_READ, TSI_WRITE, vbat_from_dac as VBAT  # noqa: E402
 
 A = {name: addr for name, addr, *_ in rm.REGS}
 NAME = {addr: name for name, addr in A.items()}
@@ -82,7 +81,7 @@ class SimFpga:
         self._cap_addr = 0
         self.adc_rdata = 0
         # serial TileLink and the DUT UART
-        self.stl = SimStlChip()
+        self.stl = SimV26Chip()
         self._tl_tx = []         # words waiting in TL_TX
         self._tl_rx = []         # words waiting in TL_RX
         self.uart_dut_baud = 115200
@@ -159,17 +158,27 @@ class SimFpga:
         self._cap_busy = False
 
     def _tl_run(self):
-        """Frames go out while the engine is on and the DUT clocks the link."""
+        """TSI commands run while the host is on and the DUT clocks the link: a read answers
+        its words in TL_RX, a write stores them (TSI acknowledges nothing)."""
         if not (self.reg["TL_CTRL"] & 1 and self._powered() and self.stl.clock):
             return
-        bits = self.reg["TL_FRAME"]
-        n = (bits + 31) // 32
-        while len(self._tl_tx) >= n and len(self._tl_rx) + n <= rm.TL_FIFO:
-            words, self._tl_tx = self._tl_tx[:n], self._tl_tx[n:]
-            frame = sum(w << 32 * i for i, w in enumerate(words)) & ((1 << bits) - 1)
-            ans = self.stl.handle(frame)
-            if ans is not None:
-                self._tl_rx += [ans >> 32 * i & 0xFFFFFFFF for i in range(n)]
+        while len(self._tl_tx) >= 5:
+            cmd, lo, hi, nlo, nhi = self._tl_tx[:5]
+            addr, n = lo | hi << 32, (nlo | nhi << 32) + 1
+            if cmd == TSI_READ:
+                if len(self._tl_rx) + n > rm.TL_FIFO:
+                    return
+                del self._tl_tx[:5]
+                self._tl_rx += [self.stl.read(addr + 4 * i) for i in range(n)]
+            elif cmd == TSI_WRITE:
+                if len(self._tl_tx) < 5 + n:
+                    return
+                words = self._tl_tx[5:5 + n]
+                del self._tl_tx[:5 + n]
+                for i, w in enumerate(words):
+                    self.stl.write(addr + 4 * i, w)
+            else:  # TSIToTileLink asserts on a bad command; drop the word so the sim continues
+                del self._tl_tx[:1]
 
     def _uart_baud_ok(self):
         return abs(rm.SYS_HZ / self.reg["UART_DIV"] - self.uart_dut_baud) < self.uart_dut_baud * 0.02
@@ -355,9 +364,6 @@ class SimFpga:
             if not value & 1:
                 self._tl_tx.clear()
                 self._tl_rx.clear()
-        elif name == "TL_FRAME":
-            if not self.reg["TL_CTRL"] & 1:
-                self.reg[name] = min(256, max(1, value))
         elif name == "TL_TX":
             if self.reg["TL_CTRL"] & 1 and len(self._tl_tx) < rm.TL_FIFO:
                 self._tl_tx.append(value & 0xFFFFFFFF)
@@ -538,28 +544,86 @@ class SimAdc3910:
 
 
 class SimStlChip:
-    """The DUT's end of serial TileLink: a memory that answers A-channel messages."""
+    """The DUT's end of serial TileLink: its address space as 32-bit words (`mem`, keyed by
+    word-aligned address). `read` and `write` are the hooks a register model overrides."""
 
     def __init__(self):
         self.mem = {}
         self.clock = True
-        self.frames = 0
+        self.accesses = 0
 
-    def handle(self, frame):
-        """One received frame (an int); returns the answer frame, or None."""
-        d = tl_unpack(frame)
-        self.frames += 1
-        a = d["address"] & ~7
-        if d["chan"] != TL_A:
-            return None
-        if d["opcode"] == TL_GET:
-            return tl_pack(chan=TL_D, opcode=TL_ACK_DATA, size=d["size"], source=d["source"],
-                           data=self.mem.get(a, 0), last=1)
-        if d["opcode"] in (TL_PUT_FULL, TL_PUT_PARTIAL):
-            w = self.mem.get(a, 0)
-            for i in range(8):
-                if d["union"] >> i & 1:
-                    w = w & ~(0xFF << 8 * i) | d["data"] & (0xFF << 8 * i)
-            self.mem[a] = w
-            return tl_pack(chan=TL_D, opcode=TL_ACK, size=d["size"], source=d["source"], last=1)
-        return None
+    def read(self, addr):
+        self.accesses += 1
+        return self.mem.get(addr & ~3, 0)
+
+    def write(self, addr, value):
+        self.accesses += 1
+        self.mem[addr & ~3] = value & 0xFFFFFFFF
+
+
+class SimV26Chip(SimStlChip):
+    """SCuM-V26's address space as the chip answers it, from chip/scumv26_regs.json: its
+    registers start at their reset values; writes land only in writable bits, reads show only
+    readable ones (a write-only field reads 0); the RTC counts while started. The 64 KiB
+    scratchpad and the boot ROM are plain memory; any other address reads 0 and drops writes."""
+
+    SCRATCHPAD = (0x8000_0000, 0x1_0000)
+    ROM = (0x1_0000, 0x1_0000)
+
+    def __init__(self, db=None):
+        super().__init__()
+        from chipregs import ChipRegs, load_db
+
+        self.db = db or load_db()
+        layout = ChipRegs(None, self.db)  # only for the masks and reset values
+        self.regs = {}  # word -> [value, readable mask, writable mask]
+        for w in layout._fields_in_word:
+            rd, wr, _ = layout.word_masks(w)
+            self.regs[w] = [layout._reset_word(w), rd, wr]
+        rtc = next(b for b in self.db["blocks"] if b["key"] == "rtc")["base"]
+        self._rtc = rtc
+        self._rtc_t0 = None  # monotonic time the RTC was started, None while stopped
+        self._rtc_base = 0
+
+    def _in(self, addr, span):
+        return span[0] <= addr < span[0] + span[1]
+
+    def read(self, addr):
+        self.accesses += 1
+        a = addr & ~3
+        if a == self._rtc + 0x10:  # COUNTER
+            return self._rtc_count()
+        if a in self.regs:
+            v, rd, _ = self.regs[a]
+            return v & rd
+        if self._in(a, self.SCRATCHPAD) or self._in(a, self.ROM):
+            return self.mem.get(a, 0)
+        return 0
+
+    def write(self, addr, value):
+        self.accesses += 1
+        a = addr & ~3
+        value &= 0xFFFFFFFF
+        if a == self._rtc and value & 1:          # TASKS_START
+            if self._rtc_t0 is None:
+                self._rtc_t0 = time.monotonic()
+        elif a == self._rtc + 4 and value & 1:    # TASKS_CLEAR
+            self._rtc_base, self._rtc_t0 = 0, (time.monotonic() if self._rtc_t0 is not None else None)
+        elif a == self._rtc + 8 and value & 1:    # TASKS_TRIGOVRFLW
+            self._rtc_base = 0xFFFFF0
+            if self._rtc_t0 is not None:
+                self._rtc_t0 = time.monotonic()
+        if a in self.regs:
+            r = self.regs[a]
+            r[0] = r[0] & ~r[2] | value & r[2]
+        elif self._in(a, self.SCRATCHPAD):
+            self.mem[a] = value
+
+    def _rtc_count(self):
+        """The sim's stand-in tick: 32.768 kHz / (PRESCALER + 1). The chip's RTC clock rate is not
+        in the register database; this is only so the counter visibly moves."""
+        if self._rtc_t0 is None:
+            return self._rtc_base & 0xFFFFFFFF
+        pre = self.regs.get(self._rtc + 0x14, [0])[0] & 0xFFF
+        ticks = int((time.monotonic() - self._rtc_t0) * 32768 / (pre + 1))
+        return (self._rtc_base + ticks) & 0xFFFFFFFF

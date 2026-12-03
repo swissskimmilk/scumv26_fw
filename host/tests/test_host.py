@@ -252,32 +252,35 @@ def test_capture_without_dclk_says_so(board):
         board.capture(16)
 
 
-def test_tl_frame_layout():
-    from scum import TL_BITS, tl_join, tl_pack, tl_unpack, tl_words
+def test_tsi_command_words(board):
+    board.cmd("power up")
+    board.cmd("tl on")
+    sent = []
+    orig = board.link.write_many
+    board.link.write_many = lambda writes: (sent.extend(v for _, v in writes), orig(writes))
+    board.tl_write(0x1_2345_6788, [0xA, 0xB])
+    # cmd, address low, high, word count - 1 low, high, then the data: TSIToTileLink's order
+    assert sent == [1, 0x2345_6788, 0x1, 1, 0, 0xA, 0xB]
+    sent.clear()
+    board.tl_read(0x8000_0000, 3)
+    assert sent == [0, 0x8000_0000, 0, 2, 0]
 
-    assert TL_BITS == rm.TL_FRAME_BITS == 164
-    f = tl_pack(chan=3, opcode=1, size=2, source=5, address=0x8000_0010, data=0xCAFE, union=0xF, last=1)
-    assert f & 1 == 1                        # `last` is the first bit on the wire
-    assert f >> 161 == 3                     # chanId the last three
-    assert f >> 11 & 0xFFFF == 0xCAFE        # data just above corrupt + union + last
-    assert tl_unpack(tl_join(tl_words(f))) == dict(chan=3, opcode=1, param=0, size=2, source=5,
-                                                  address=0x8000_0010, data=0xCAFE, corrupt=0,
-                                                  union=0xF, last=1)
 
-
-def test_tl_read_write_and_lanes(board):
+def test_tl_read_write(board):
     board.cmd("power up")
     assert board.cmd("tl")[0] == "TL_CLK 10000 kHz"
-    with pytest.raises(BoardError, match="engine is off"):
+    with pytest.raises(BoardError, match="host is off"):
         board.tl_read(0x8000_0000)
     board.cmd("tl on")
     board.cmd("tl wr 80000000 deadbeef 12345678")
-    # 4-byte puts at 0 and 4 land in the two halves of one 8-byte beat, each under its own mask
-    assert board.sim.stl.mem[0x8000_0000] == 0x12345678_DEADBEEF
+    assert board.sim.stl.mem[0x8000_0000] == 0xDEADBEEF
+    assert board.sim.stl.mem[0x8000_0004] == 0x12345678
     assert board.cmd("tl rd 80000000 2") == ["0x80000000: 0xDEADBEEF", "0x80000004: 0x12345678"]
-    assert board.tl_read(0x8000_0006, 1, size=1) == [0x1234]
-    with pytest.raises(BoardError, match="not aligned"):
+    with pytest.raises(BoardError, match="not word aligned"):
         board.tl_read(0x8000_0002)
+    big = list(range(600))                     # more than one TSI command each way
+    board.tl_write(0x8000_2000, big)
+    assert board.tl_read(0x8000_2000, 600) == big
     board.cmd("tl off")
     assert board.sim._tl_tx == []
 
@@ -289,17 +292,17 @@ def test_tl_load_verifies(board, tmp_path, monkeypatch):
     board.cmd("tl on")
     img = tmp_path / "fw.bin"
     img.write_bytes(bytes(range(256)) * 4 + b"\x01\x02")  # not a whole number of words
-    monkeypatch.setattr(scum, "TL_WINDOW", 4)                # several requests in flight
+    monkeypatch.setattr(scum, "TSI_CHUNK", 64)               # several TSI commands each way
     assert board.cmd("tl load %s 80001000" % img)[0].startswith("loaded and verified 1028 bytes")
     assert board.tl_read(0x8000_1400) == [0x0201]
     # a DUT whose memory changes under us fails the verify
-    orig = board.sim.stl.handle
+    orig = board.sim.stl.read
 
-    def flaky(frame):
+    def flaky(addr):
         board.sim.stl.mem[0x8000_1000] = 0
-        return orig(frame)
+        return orig(addr)
 
-    board.sim.stl.handle = flaky
+    board.sim.stl.read = flaky
     with pytest.raises(BoardError, match="0x80001000 reads"):
         board.tl_load(img, 0x8000_1000)
 

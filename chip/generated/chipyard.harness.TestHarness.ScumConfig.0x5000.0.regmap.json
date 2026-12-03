@@ -1,0 +1,97 @@
+{
+  "peripheral" : {
+    "displayName" : "scumv-rtc-timer.At0x5000",
+    "baseAddress" : "0x5000",
+    "regfields" : [ {
+      "TASKS_START" : {
+        "byteOffset" : "0x0",
+        "bitOffset" : 0,
+        "bitWidth" : 1,
+        "name" : "TASKS_START",
+        "description" : "Start RTC COUNTER",
+        "accessType" : "W"
+      }
+    }, {
+      "TASKS_CLEAR" : {
+        "byteOffset" : "0x4",
+        "bitOffset" : 0,
+        "bitWidth" : 1,
+        "name" : "TASKS_CLEAR",
+        "description" : "Clear RTC COUNTER",
+        "accessType" : "W"
+      }
+    }, {
+      "TASKS_TRIGOVRFLW" : {
+        "byteOffset" : "0x8",
+        "bitOffset" : 0,
+        "bitWidth" : 1,
+        "name" : "TASKS_TRIGOVRFLW",
+        "description" : "Set COUNTER to 0xFFFFF0",
+        "accessType" : "W"
+      }
+    }, {
+      "INTENSET" : {
+        "byteOffset" : "0xc",
+        "bitOffset" : 0,
+        "bitWidth" : 6,
+        "name" : "INTENSET",
+        "description" : "Enable interrupt for different events (Tick, overflow, compare[0], compare[1], compare[2], compare[3])",
+        "accessType" : "W"
+      }
+    }, {
+      "COUNTER" : {
+        "byteOffset" : "0x10",
+        "bitOffset" : 0,
+        "bitWidth" : 32,
+        "name" : "COUNTER",
+        "description" : "Current COUNTER value",
+        "accessType" : "R"
+      }
+    }, {
+      "PRESCALER" : {
+        "byteOffset" : "0x14",
+        "bitOffset" : 0,
+        "bitWidth" : 12,
+        "name" : "PRESCALER",
+        "description" : "12 bit prescaler for COUNTER frequency. Must be written when RTC is stopped",
+        "accessType" : "W"
+      }
+    }, {
+      "COMPARE0" : {
+        "byteOffset" : "0x18",
+        "bitOffset" : 0,
+        "bitWidth" : 32,
+        "name" : "COMPARE0",
+        "description" : "Compare register 0",
+        "accessType" : "W"
+      }
+    }, {
+      "COMPARE1" : {
+        "byteOffset" : "0x1c",
+        "bitOffset" : 0,
+        "bitWidth" : 32,
+        "name" : "COMPARE1",
+        "description" : "Compare register 1",
+        "accessType" : "W"
+      }
+    }, {
+      "COMPARE2" : {
+        "byteOffset" : "0x20",
+        "bitOffset" : 0,
+        "bitWidth" : 32,
+        "name" : "COMPARE2",
+        "description" : "Compare register 2",
+        "accessType" : "W"
+      }
+    }, {
+      "COMPARE3" : {
+        "byteOffset" : "0x24",
+        "bitOffset" : 0,
+        "bitWidth" : 32,
+        "name" : "COMPARE3",
+        "description" : "Compare register 3",
+        "accessType" : "W"
+      }
+    } ]
+  }
+}

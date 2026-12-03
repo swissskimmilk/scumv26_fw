@@ -108,7 +108,8 @@ create_clock -period 2.000 -name dut_clk [get_ports CLK_BUF_1_P]
 # ADC3910 DCLK: the 32 MHz sample clock (Y2), DDR data centred on both edges.
 create_clock -period 31.250 -name adc_dclk [get_ports ADC_DCLK]
 # Serial TileLink clock from the DUT. Its rate is the DUT's choice; constrain for 50 MHz, well
-# above what a bring-up link runs at. The engine works on its falling edges (half periods).
+# above what a bring-up link runs at. SerialRAM runs on the rising edges; the DUT's outputs are
+# sampled on the falling edge before (a half-period path into SerialRAM).
 create_clock -period 20.000 -name tl_clk [get_ports TL_CLK]
 set_clock_groups -asynchronous -group sys_clk -group dut_clk -group adc_dclk -group tl_clk
 # Gray-coded counter crossing: bound the skew between its bits to one DUT clock period.
@@ -124,8 +125,6 @@ set_max_delay -datapath_only 10.000 -from [get_cells -hier -filter {NAME =~ *u_t
     -to [get_cells -hier -filter {NAME =~ *u_tl/*/wg0_reg*}]
 set_max_delay -datapath_only 10.000 -from [get_cells -hier -filter {NAME =~ *u_tl/*/rgray_reg*}] \
     -to [get_cells -hier -filter {NAME =~ *u_tl/*/rg0_reg*}]
-# TL_FRAME only changes while the engine is held in reset.
-set_false_path -from [get_cells -hier -filter {NAME =~ *u_tl/frame_m1_reg*}] -to [get_clocks tl_clk]
 
 # ADC data: centre-aligned DDR. The datasheet gives the window either side of each DCLK edge at
 # 25 and 65 MSPS (9.0 / 3.4 ns, about 0.22 of the period); at 32 MSPS that is ~7 ns, taken as 6.5.

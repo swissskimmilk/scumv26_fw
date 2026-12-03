@@ -7,6 +7,7 @@ dist/
 # Vivado
 fpga/out/
 fpga/sim/work/
+fpga/sim/work_chip/
 .Xil/
 *.jou
 *.log
