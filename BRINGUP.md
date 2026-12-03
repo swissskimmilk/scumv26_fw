@@ -1,5 +1,21 @@
 # Board bring-up log
 
+## Boards
+
+Each board's FT2232H EEPROM carries its own serial, so the PC tells them apart over USB: D2XX
+lists `<serial>A` (Vivado's JTAG) and `<serial>B` (the register link; `Board("<serial>B")`),
+`ident` prints it, and Vivado's hardware target is `.../Xilinx/<serial>A`. Write the serial on
+the board itself too.
+
+| Board | USB serial | Flash image | Last self-test |
+|---|---|---|---|
+| 1 | SCUM26001 | 562559a (SerialRAM TileLink), flashed 2026-12-03 | 0 failures, 2026-12-03 |
+| 2 | SCUM26002 | 562559a (SerialRAM TileLink), flashed 2026-12-03 | 0 failures, 2026-12-03 |
+
+A new board: `program_ftdi -write -ftdi FT2232H -serial SCUM2600<n> -vendor SCuM -board
+SCuMV26_FPGA -desc SCuMV26_FPGA -location <from -list>` (spaces, not `=`), then set channel B to
+245 FIFO (EEPROM word 0, see Board 1), replug, and write the flash.
+
 ## Board 1 — 2026-12-02
 
 JLC assembly only: the DigiKey parts are not fitted (ADC3910 U24, trimmer C52, SMAs, slide
